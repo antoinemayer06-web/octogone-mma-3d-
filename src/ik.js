@@ -1,0 +1,104 @@
+import * as THREE from 'three';
+
+// IK à deux os analytique (bras, jambes) pour un squelette dont la pose de repos
+// a toutes ses rotations locales à l'identité (cas du modèle Mixamo Xbot).
+
+const _A = new THREE.Vector3();
+const _B = new THREE.Vector3();
+const _C = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+const _n = new THREE.Vector3();
+const _elbow = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _low = new THREE.Vector3();
+const _bend = new THREE.Vector3();
+const _rx = new THREE.Vector3();
+const _ry = new THREE.Vector3();
+const _rz = new THREE.Vector3();
+const _tz = new THREE.Vector3();
+const _m1 = new THREE.Matrix4();
+const _m2 = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _pq = new THREE.Quaternion();
+const _t = new THREE.Vector3();
+
+export function setWorldQuat(bone, qWorld) {
+  bone.parent.getWorldQuaternion(_pq);
+  bone.quaternion.copy(_pq.invert().multiply(qWorld));
+}
+
+/** Quaternion monde qui amène (restDir, restBend) sur (dir, bend). rootQ = orientation de repos. */
+function frameQuat(restDir, restBend, rootQ, dir, bend, out) {
+  // les axes locaux des os au repos coïncident avec les axes du modèle :
+  // le quaternion monde recherché envoie directement restDir -> dir.
+  _rx.copy(restDir);
+  _ry.copy(restBend);
+  _rz.crossVectors(_rx, _ry);
+  _tz.crossVectors(dir, bend);
+  _m1.makeBasis(dir, bend, _tz);
+  _m2.makeBasis(_rx, _ry, _rz).transpose();
+  _m1.multiply(_m2);
+  return out.setFromRotationMatrix(_m1);
+}
+
+/**
+ * chain = { upper, lower, end, restDirU, restDirL, restBendU, restBendL, l1, l2 }
+ * target, pole : Vector3 monde (pole = direction vers laquelle pointe le coude / genou)
+ */
+export function solveTwoBone(chain, target, poleDir, rootQ) {
+  const { upper, lower } = chain;
+  upper.getWorldPosition(_A);
+  const l1 = chain.l1;
+  const l2 = chain.l2;
+  _dir.subVectors(target, _A);
+  let d = _dir.length();
+  if (d < 1e-5) {
+    _dir.set(0, -1, 0);
+    d = 1e-5;
+  }
+  _dir.divideScalar(d);
+  d = THREE.MathUtils.clamp(d, Math.abs(l1 - l2) + 0.02, (l1 + l2) * 0.9995);
+  // direction du pôle orthogonale à l'axe
+  _n.copy(poleDir).addScaledVector(_dir, -poleDir.dot(_dir));
+  if (_n.lengthSq() < 1e-8) {
+    _n.set(0, -1, 0).addScaledVector(_dir, -_dir.y);
+    if (_n.lengthSq() < 1e-8) _n.set(1, 0, 0);
+  }
+  _n.normalize();
+  const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+  _elbow.copy(_A).addScaledVector(_dir, a).addScaledVector(_n, h);
+  _t.copy(_A).addScaledVector(_dir, d);
+  _up.subVectors(_elbow, _A).normalize();
+  _low.subVectors(_t, _elbow).normalize();
+  _bend.crossVectors(_n, _dir).normalize();
+
+  frameQuat(chain.restDirU, chain.restBendU, rootQ, _up, _bend, _q);
+  setWorldQuat(upper, _q);
+  upper.updateMatrixWorld(true);
+  // orthogonalise le pli pour l'os inférieur
+  frameQuat(chain.restDirL, chain.restBendL, rootQ, _low, _bend, _q);
+  setWorldQuat(lower, _q);
+  lower.updateMatrixWorld(true);
+  return _elbow;
+}
+
+/** Prépare une chaîne à partir des positions de repos. bendToward = direction (locale modèle) du pli au repos */
+export function makeChain(upper, lower, end, bendToward) {
+  const restDirU = lower.position.clone().normalize();
+  const restDirL = end.position.clone().normalize();
+  const restBendU = new THREE.Vector3().crossVectors(restDirU, bendToward).normalize();
+  const restBendL = new THREE.Vector3().crossVectors(restDirL, bendToward).normalize();
+  // longueurs en mètres (os à l'échelle 0.01 dans l'armature)
+  const p0 = new THREE.Vector3();
+  const p1 = new THREE.Vector3();
+  const p2 = new THREE.Vector3();
+  upper.updateWorldMatrix(true, true);
+  upper.getWorldPosition(p0);
+  lower.getWorldPosition(p1);
+  end.getWorldPosition(p2);
+  return {
+    upper, lower, end, restDirU, restDirL, restBendU, restBendL,
+    l1: p0.distanceTo(p1), l2: p1.distanceTo(p2),
+  };
+}

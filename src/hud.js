@@ -1,0 +1,149 @@
+// HUD (style diffusion TV) + écrans de pause entre rounds et de fin.
+const $ = (id) => document.getElementById(id);
+
+export class HUD {
+  constructor() {
+    this.el = $('hud');
+    this.bars = {};
+    for (const p of ['p1', 'p2']) {
+      for (const k of ['head', 'body', 'legs', 'stam']) this.bars[`${p}-${k}`] = $(`${p}-${k}`);
+    }
+    this.clock = $('hud-clock');
+    this.roundEl = $('hud-round');
+    this.ann = $('announce');
+    this.hint = $('hint');
+    this.fps = $('fps');
+    this.frames = 0;
+    this.fpsTime = 0;
+    this.annTimer = null;
+  }
+
+  show(v) {
+    this.el.classList.toggle('hidden', !v);
+  }
+
+  setNames(a, b) {
+    $('hud-p1').textContent = a;
+    $('hud-p2').textContent = b;
+  }
+
+  announce(text, dur = 1.2) {
+    this.ann.textContent = text;
+    this.ann.classList.add('show');
+    clearTimeout(this.annTimer);
+    this.annTimer = setTimeout(() => this.ann.classList.remove('show'), dur * 1000);
+  }
+
+  flashText(fighter, text) {
+    const el = fighter.isPlayer ? $('flash-left') : $('flash-right');
+    el.textContent = text;
+    el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), 1600);
+  }
+
+  showControlsHint(v) {
+    clearTimeout(this.hintTimer);
+    this.hint.classList.toggle('hidden', !v);
+    this.hint.classList.remove('fade');
+    if (v) this.hintTimer = setTimeout(() => this.hint.classList.add('fade'), 9000);
+  }
+
+  setBar(id, v) {
+    const pct = Math.max(0, Math.min(100, v));
+    const el = this.bars[id];
+    el.style.width = pct + '%';
+    if (id.endsWith('stam')) return;
+    el.style.background = pct > 50 ? 'linear-gradient(#ffd34d,#e8a118)' : pct > 25 ? 'linear-gradient(#ff9a3d,#d9661a)' : 'linear-gradient(#ff4a4a,#b81818)';
+  }
+
+  update(game) {
+    const P = game.player;
+    const E = game.enemy;
+    for (const [id, f] of [['p1', P], ['p2', E]]) {
+      this.setBar(`${id}-head`, f.hp.head);
+      this.setBar(`${id}-body`, f.hp.body);
+      this.setBar(`${id}-legs`, f.hp.legs);
+      this.setBar(`${id}-stam`, f.stamina);
+    }
+    const c = Math.max(0, Math.ceil(game.clock ?? 0));
+    this.clock.textContent = `${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`;
+    this.roundEl.textContent = `ROUND ${game.round} / 3`;
+    // FPS
+    this.frames++;
+    const now = performance.now();
+    if (now - this.fpsTime > 1000) {
+      this.fps.textContent = `${this.frames} FPS`;
+      this.frames = 0;
+      this.fpsTime = now;
+    }
+  }
+
+  showBreak(game) {
+    $('break').classList.remove('hidden');
+    $('break-title').textContent = `FIN DU ROUND ${game.round}`;
+    const P = game.player;
+    const E = game.enemy;
+    const row = (label, a, b) => `<tr><td style="text-align:right">${a}</td><td style="text-align:center;color:#999">${label}</td><td>${b}</td></tr>`;
+    $('break-stats').innerHTML = `<table>
+      ${row('', `<b style="color:#ff5a63">${P.name.split(' ').pop()}</b>`, `<b style="color:#6c93ff">${E.name.split(' ').pop()}</b>`)}
+      ${row('Coups significatifs (round)', P.roundStats.significant, E.roundStats.significant)}
+      ${row('Coups tentés (round)', P.roundStats.thrown, E.roundStats.thrown)}
+      ${row('Knockdowns (round)', P.roundStats.knockdowns, E.roundStats.knockdowns)}
+    </table>`;
+  }
+
+  updateBreak(n) {
+    $('break-count').textContent = n;
+  }
+
+  hideBreak() {
+    $('break').classList.add('hidden');
+  }
+}
+
+export function renderEndScreen(report) {
+  const { result, player: P, enemy: E, judges } = report;
+  const title = $('end-title');
+  if (!result.winner) {
+    title.textContent = 'MATCH NUL';
+    title.className = '';
+  } else if (result.winner === P) {
+    title.textContent = 'VICTOIRE !';
+    title.className = 'win';
+  } else {
+    title.textContent = 'DÉFAITE';
+    title.className = 'lose';
+  }
+  const t = Math.max(0, Math.round(result.time));
+  const timeStr = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  const winnerName = result.winner ? result.winner.name : '';
+  $('end-method').textContent = result.winner
+    ? `${winnerName} gagne par ${result.method} — Round ${result.round}, ${timeStr}`
+    : `${result.method} après 3 rounds`;
+  if (result.totals) {
+    $('end-judges').innerHTML = 'Cartes des juges : ' + result.totals.map(([a, b]) => `<b>${a}-${b}</b>`).join(' · ');
+  } else {
+    $('end-judges').innerHTML = judges[0].length ? 'Cartes des juges (rounds terminés) : ' + judges.map((r) => {
+      const s = r.reduce((acc, [a, b]) => [acc[0] + a, acc[1] + b], [0, 0]);
+      return `<b>${s[0]}-${s[1]}</b>`;
+    }).join(' · ') : '';
+  }
+  const acc = (f) => (f.stats.thrown ? Math.round((f.stats.landed / f.stats.thrown) * 100) : 0) + ' %';
+  const rows = [
+    ['Coups tentés', P.stats.thrown, E.stats.thrown],
+    ['Coups portés (y c. bloqués)', P.stats.landed, E.stats.landed],
+    ['Précision', acc(P), acc(E)],
+    ['Coups significatifs', P.stats.significant, E.stats.significant],
+    ['— à la tête', P.stats.head, E.stats.head],
+    ['— au corps', P.stats.body, E.stats.body],
+    ['— aux jambes', P.stats.legs, E.stats.legs],
+    ['Knockdowns', P.stats.knockdowns, E.stats.knockdowns],
+    ['Coups bloqués', P.stats.blocked, E.stats.blocked],
+    ['Esquives réussies', P.stats.dodges, E.stats.dodges],
+    ['Dégâts infligés', Math.round(P.stats.damage), Math.round(E.stats.damage)],
+    ['Santé tête restante', Math.round(P.hp.head), Math.round(E.hp.head)],
+  ];
+  $('end-stats').innerHTML = `<tr><th style="color:#ff5a63">${P.name}</th><th></th><th style="color:#6c93ff">${E.name}</th></tr>` +
+    rows.map(([l, a, b]) => `<tr><td>${a}</td><td>${l}</td><td>${b}</td></tr>`).join('');
+  $('end').classList.remove('hidden');
+}

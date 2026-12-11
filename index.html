@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IRONCAGE FC — Combat MMA 3D</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="loading" class="screen">
+      <div class="logo">IRONCAGE <span>FC</span></div>
+      <div class="loadbar"><div id="loadfill"></div></div>
+      <div id="loadtext">Chargement…</div>
+    </div>
+
+    <div id="menu" class="screen hidden">
+      <div class="logo big">IRONCAGE <span>FC</span></div>
+      <div class="subtitle">Combat MMA 3D — 3 rounds de 2 minutes</div>
+      <div class="menu-buttons">
+        <button id="btn-play" class="primary">Combat rapide</button>
+        <button id="btn-difficulty" data-setting="difficulty">Difficulté : <b></b></button>
+        <button id="btn-violence" data-setting="violence">Violence : <b></b></button>
+        <button id="btn-quality" data-setting="quality">Qualité : <b></b></button>
+        <button id="btn-controls">Contrôles</button>
+      </div>
+      <div class="matchup">
+        <div class="corner red"><i></i><span id="menu-p1"></span></div>
+        <div class="vs">VS</div>
+        <div class="corner blue"><i></i><span id="menu-p2"></span></div>
+      </div>
+    </div>
+
+    <div id="controls" class="screen modal hidden">
+      <div class="panel">
+        <h2>Contrôles</h2>
+        <div class="controls-grid">
+          <div><kbd>D</kbd> / <kbd>→</kbd></div><div>Avancer vers l'adversaire</div>
+          <div><kbd>Q</kbd> / <kbd>←</kbd></div><div>Reculer</div>
+          <div><kbd>Z</kbd> / <kbd>↑</kbd> &nbsp; <kbd>S</kbd> / <kbd>↓</kbd></div><div>Tourner autour de l'adversaire</div>
+          <div><kbd>J</kbd></div><div>Jab (tête) — rapide</div>
+          <div><kbd>K</kbd></div><div>Cross (tête) — puissant</div>
+          <div><kbd>U</kbd></div><div>Crochet au corps — vide la stamina</div>
+          <div><kbd>I</kbd></div><div>Uppercut (tête) — lent, très puissant</div>
+          <div><kbd>L</kbd></div><div>Low kick (jambes) — ralentit l'adversaire</div>
+          <div><kbd>O</kbd></div><div>High kick (tête) — très lent, dévastateur</div>
+          <div><kbd>Espace</kbd> (maintenir)</div><div>Bloquer (coûte de la stamina)</div>
+          <div><kbd>Shift</kbd></div><div>Esquiver (+ direction pour un pas de côté / en arrière)</div>
+          <div><kbd>Échap</kbd></div><div>Pause</div>
+          <div><kbd>Entrée</kbd></div><div>Passer la pause entre les rounds</div>
+        </div>
+        <p class="tip">Enchaînez les frappes pendant la fin d'un coup pour faire des combinaisons. La stamina basse rend vos coups lents et faibles.</p>
+        <button id="btn-controls-close" class="primary">OK</button>
+      </div>
+    </div>
+
+    <div id="hud" class="hidden">
+      <div class="bar-top">
+        <div class="fighter-panel left">
+          <div class="fname red"><span id="hud-p1"></span></div>
+          <div class="health-row">
+            <div class="hbar"><label>TÊTE</label><div class="track"><div class="fill" id="p1-head"></div></div></div>
+            <div class="hbar"><label>CORPS</label><div class="track"><div class="fill" id="p1-body"></div></div></div>
+            <div class="hbar"><label>JAMBES</label><div class="track"><div class="fill" id="p1-legs"></div></div></div>
+          </div>
+          <div class="stam"><div class="fill" id="p1-stam"></div></div>
+        </div>
+        <div class="clockbox">
+          <div class="brand">IRONCAGE FC</div>
+          <div id="hud-clock">2:00</div>
+          <div id="hud-round">ROUND 1 / 3</div>
+        </div>
+        <div class="fighter-panel right">
+          <div class="fname blue"><span id="hud-p2"></span></div>
+          <div class="health-row">
+            <div class="hbar"><label>TÊTE</label><div class="track"><div class="fill" id="p2-head"></div></div></div>
+            <div class="hbar"><label>CORPS</label><div class="track"><div class="fill" id="p2-body"></div></div></div>
+            <div class="hbar"><label>JAMBES</label><div class="track"><div class="fill" id="p2-legs"></div></div></div>
+          </div>
+          <div class="stam"><div class="fill" id="p2-stam"></div></div>
+        </div>
+      </div>
+      <div id="announce"></div>
+      <div id="flash-left" class="flashtext left"></div>
+      <div id="flash-right" class="flashtext right"></div>
+      <div id="hint" class="hint">
+        <b>CONTRÔLES</b>
+        <div><kbd>D</kbd><kbd>Q</kbd> avancer / reculer · <kbd>Z</kbd><kbd>S</kbd> tourner</div>
+        <div><kbd>J</kbd> jab · <kbd>K</kbd> cross · <kbd>U</kbd> crochet · <kbd>I</kbd> uppercut</div>
+        <div><kbd>L</kbd> low kick · <kbd>O</kbd> high kick</div>
+        <div><kbd>Espace</kbd> bloquer · <kbd>Shift</kbd> esquiver · <kbd>Échap</kbd> pause</div>
+      </div>
+      <div id="fps"></div>
+    </div>
+
+    <div id="break" class="screen modal hidden">
+      <div class="panel">
+        <h2 id="break-title">FIN DU ROUND 1</h2>
+        <div id="break-count">10</div>
+        <div id="break-stats"></div>
+        <p class="tip">Récupération partielle… <kbd>Entrée</kbd> pour reprendre tout de suite</p>
+      </div>
+    </div>
+
+    <div id="pause" class="screen modal hidden">
+      <div class="panel">
+        <h2>Pause</h2>
+        <button id="btn-resume" class="primary">Reprendre</button>
+        <button id="btn-pause-controls">Contrôles</button>
+        <button id="btn-quit">Quitter vers le menu</button>
+      </div>
+    </div>
+
+    <div id="end" class="screen modal hidden">
+      <div class="panel wide">
+        <div id="end-title"></div>
+        <div id="end-method"></div>
+        <div id="end-judges"></div>
+        <table id="end-stats"></table>
+        <div class="end-buttons">
+          <button id="btn-rematch" class="primary">Revanche</button>
+          <button id="btn-menu">Menu principal</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
