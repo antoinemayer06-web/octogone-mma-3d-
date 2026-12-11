@@ -23,7 +23,10 @@ function modelsList() {
 
 // base './' : chemins relatifs. Fonctionne sur Vercel (racine du domaine)
 // comme sur GitHub Pages (https://<utilisateur>.github.io/<repo>/).
+const BUILD_DATE = new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
 export default defineConfig({
+  define: { __BUILD__: JSON.stringify(BUILD_DATE) },
   base: './',
   build: { chunkSizeWarningLimit: 2000 },
   plugins: [

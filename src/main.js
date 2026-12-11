@@ -188,6 +188,7 @@ function startFight() {
 // Modèles optionnels (voir public/models/LISEZMOI.txt) :
 //   fighter-red.glb / fighter-blue.glb (un par coin) ou fighter.glb (les deux)
 // Sinon : Xbot.glb (mannequin fourni).
+const modelErrors = [];
 async function loadTemplates() {
   const base = `${import.meta.env.BASE_URL}models/`;
   const loader = new GLTFLoader();
@@ -204,6 +205,7 @@ async function loadTemplates() {
         return prepareTemplate(obj, file);
       } catch (e) {
         console.warn(`Modèle ${file} ignoré :`, e.message);
+        modelErrors.push(`${file} : ${e.message}`);
       }
     }
     return null;
@@ -240,6 +242,8 @@ async function boot() {
   showHud(false);
   $('loading').classList.add('hidden');
   $('menu').classList.remove('hidden');
+  $('version').textContent = `version du ${__BUILD__}` + (modelErrors.length ? ` — modèle non chargé : ${modelErrors.join(' / ')}` : '');
+  if (modelErrors.length) $('version').classList.add('err');
   refreshMenu();
 
   addEventListener('resize', () => game && game.resize());
@@ -275,7 +279,20 @@ async function boot() {
 
 // application installable (PWA) : service worker en production uniquement
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  import('virtual:pwa-register').then(({ registerSW }) => registerSW({ immediate: true })).catch(() => {});
+  import('virtual:pwa-register')
+    .then(({ registerSW }) =>
+      registerSW({
+        immediate: true,
+        // vérifie les mises à jour à chaque ouverture puis toutes les 30 min
+        onRegisteredSW(_url, reg) {
+          if (!reg) return;
+          reg.update();
+          setInterval(() => reg.update(), 30 * 60 * 1000);
+          document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update());
+        },
+      }),
+    )
+    .catch(() => {});
 }
 
 boot().catch((e) => {

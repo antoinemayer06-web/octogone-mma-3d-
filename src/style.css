@@ -153,3 +153,6 @@ body.touch #fps { display: none; }
 .credits { position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; font-size: 10px; color: rgba(255,255,255,0.38); letter-spacing: 0.5px; padding: 0 12px; }
 .credits a { color: rgba(255,255,255,0.55); }
 @media (max-height: 520px) { .credits { display: none; } }
+
+#version { position: absolute; top: max(6px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); font-size: 10px; color: rgba(255,255,255,0.4); margin: 0; }
+#version.err { color: #ff6b6b; font-size: 12px; left: 10px; text-align: right; }
