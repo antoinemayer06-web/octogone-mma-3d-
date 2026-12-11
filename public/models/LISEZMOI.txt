@@ -1,0 +1,17 @@
+MODÈLES DES COMBATTANTS
+=======================
+
+Par défaut, le jeu utilise Xbot.glb (mannequin).
+
+Pour des combattants réalistes, déposez dans CE dossier (public/models) :
+  - fighter-red.glb  ou fighter-red.fbx   -> vous (coin rouge)
+  - fighter-blue.glb ou fighter-blue.fbx  -> l'adversaire (coin bleu)
+  - ou un seul fighter.glb / fighter.fbx pour les deux combattants
+    (le short est alors recoloré en rouge / bleu automatiquement)
+
+Le modèle doit avoir un squelette Mixamo (c'est le cas de tous les
+personnages téléchargés sur mixamo.com, ainsi que des avatars ReadyPlayerMe),
+en pose en T ou en A. Taille, orientation et unité sont corrigées automatiquement.
+Aucune animation n'est nécessaire : tout est animé par le jeu.
+
+Si un fichier est invalide, le jeu revient automatiquement au mannequin Xbot.

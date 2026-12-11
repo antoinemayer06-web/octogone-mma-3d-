@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { makeChain, solveTwoBone, setWorldQuat } from './ik.js';
-import { DamageMap, createFighterMaterial, prepareGeometry } from './damage.js';
+import { DamageMap, createFighterMaterial } from './damage.js';
+import { boneKey } from './rig.js';
 import { MOVES } from './moves.js';
 
 // ---------------------------------------------------------------------------
@@ -30,6 +31,12 @@ const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
 const _q1 = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
+const _q3 = new THREE.Quaternion();
+const _q4 = new THREE.Quaternion();
+const _qa = new THREE.Quaternion();
+const _qb = new THREE.Quaternion();
+const _qc = new THREE.Quaternion();
+const _qd = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _yAxis = new THREE.Vector3(0, 1, 0);
 
@@ -42,7 +49,6 @@ const POLE_L = V(0.55, -1, -0.35).normalize();
 const POLE_R = V(-0.55, -1, -0.35).normalize();
 const STANCE_L = V(0.13, 0, 0.21);
 const STANCE_R = V(-0.14, 0, -0.23);
-const ANKLE_H = 0.085;
 
 export class Fighter {
   constructor(game, template, opts) {
@@ -55,36 +61,52 @@ export class Fighter {
     this.root.add(this.model);
     this.bones = {};
     this.model.traverse((o) => {
-      if (o.isBone) this.bones[o.name.replace(/^mixamorig:?/, '')] = o;
+      if (o.isBone) {
+        const k = boneKey(o.name);
+        if (!this.bones[k]) this.bones[k] = o;
+      }
     });
     const B = this.bones;
     this.armature = B.Hips.parent;
-    this.hipsRest = B.Hips.position.clone();
 
-    // Matériau : couleurs par région + texture de dégâts peinte
+    // Matériaux : couleurs par région (modèle sans texture) ou textures d'origine
+    // + texture de dégâts peinte par-dessus
     this.damageMap = new DamageMap();
     const colors = this.isReferee
       ? [opts.skin, 0x111114, 0x2b3a55, 0x111114]
       : [opts.skin, opts.shorts, opts.skin, opts.skin];
-    this.material = createFighterMaterial(colors, this.damageMap.texture);
+    const textured = !!template.userData.textured;
+    this.materials = [];
+    const cache = new Map();
     this.model.traverse((o) => {
-      if (o.isSkinnedMesh) {
-        prepareGeometry(o.geometry);
-        o.material = this.material;
-        o.castShadow = true;
-        o.receiveShadow = true;
-        o.frustumCulled = false;
-      }
+      if (!o.isSkinnedMesh) return;
+      const conv = (m) => {
+        if (!cache.has(m)) {
+          const nm = createFighterMaterial(colors, this.damageMap.texture, textured ? m : null, !this.isReferee);
+          cache.set(m, nm);
+          this.materials.push(nm);
+        }
+        return cache.get(m);
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.frustumCulled = false;
     });
+    this.material = this.materials[0];
 
-    // Doigts repliés (poing)
-    for (const [n, bone] of Object.entries(B)) {
-      const m = n.match(/^(Left|Right)Hand(Index|Middle|Ring|Pinky|Thumb)(\d)$/);
-      if (!m) continue;
-      const s = m[1] === 'Left' ? -1 : 1;
-      if (m[2] === 'Thumb') bone.quaternion.setFromEuler(new THREE.Euler(0.3, -s * 0.4, s * 0.5));
-      else if (m[3] !== '4') bone.quaternion.setFromAxisAngle(V(0, 0, 1), s * (this.isReferee ? 0.35 : 1.35));
+    // Pose de repos (racine à l'identité : monde = espace modèle)
+    this.root.updateMatrixWorld(true);
+    this.rest = { localQ: new Map(), modelQ: new Map(), modelPos: new Map() };
+    for (const bone of Object.values(B)) {
+      this.rest.localQ.set(bone, bone.quaternion.clone());
+      this.rest.modelQ.set(bone, bone.getWorldQuaternion(new THREE.Quaternion()));
+      this.rest.modelPos.set(bone, bone.getWorldPosition(new THREE.Vector3()));
     }
+    this.ankleH = Math.max(0.05, Math.min(0.13, this.rest.modelPos.get(B.LeftFoot).y));
+
+    // Doigts repliés (poing) : rotation autour de l'axe doigt x paume (paume vers le bas en pose en T)
+    this.curlFingers(this.isReferee ? 0.35 : 1.25);
 
     if (!this.isReferee) this.addGloves(opts.gloves ?? 0x161616, opts.shorts);
 
@@ -125,28 +147,74 @@ export class Fighter {
     this.snapshot = null;
   }
 
+  curlFingers(angle) {
+    const B = this.bones;
+    const down = V(0, -1, 0);
+    for (const side of ['Left', 'Right']) {
+      for (const f of ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb']) {
+        let cum = new THREE.Quaternion();
+        for (let i = 1; i <= 3; i++) {
+          const bone = B[`${side}Hand${f}${i}`];
+          const child = B[`${side}Hand${f}${i + 1}`];
+          if (!bone || !child) break;
+          const dir = this.rest.modelPos.get(child).clone().sub(this.rest.modelPos.get(bone)).normalize();
+          const axis = new THREE.Vector3().crossVectors(dir, down);
+          if (axis.lengthSq() < 1e-6) break;
+          axis.normalize();
+          const a = f === 'Thumb' ? angle * 0.35 : angle;
+          cum = new THREE.Quaternion().setFromAxisAngle(axis, a).multiply(cum);
+          const w = cum.clone().multiply(this.rest.modelQ.get(bone));
+          setWorldQuat(bone, w);
+          bone.updateMatrixWorld(true);
+        }
+      }
+    }
+  }
+
   addGloves(color, accent) {
     const gm = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.05 });
     const am = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.5 });
     const geo = new THREE.SphereGeometry(1, 20, 14);
     const cuffGeo = new THREE.CylinderGeometry(0.047, 0.05, 0.07, 16);
+    const B = this.bones;
     for (const side of ['Left', 'Right']) {
-      const s = side === 'Left' ? 1 : -1;
-      const hand = this.bones[side + 'Hand'];
+      const hand = B[side + 'Hand'];
+      const tip = B[side + 'HandMiddle1'] || B[side + 'HandIndex1'];
+      const sc = hand.getWorldScale(new THREE.Vector3()).x;
+      // direction main -> doigts dans le repère local de la main
+      const dirModel = tip
+        ? this.rest.modelPos.get(tip).clone().sub(this.rest.modelPos.get(hand)).normalize()
+        : this.rest.modelPos.get(hand).clone().sub(this.rest.modelPos.get(B[side + 'ForeArm'])).normalize();
+      const invQ = this.rest.modelQ.get(hand).clone().invert();
+      const dirLocal = dirModel.clone().applyQuaternion(invQ);
       const g = new THREE.Group();
-      g.scale.setScalar(100); // os à l'échelle 0.01
+      g.scale.setScalar(1 / sc);
+      g.quaternion.setFromUnitVectors(V(1, 0, 0), dirLocal);
+      // la paume (vers le bas en pose en T) doit rester sur -Y du gant
       const fist = new THREE.Mesh(geo, gm);
-      fist.scale.set(0.068, 0.048, 0.054);
-      fist.position.set(s * 0.065, -0.012, 0.004);
+      fist.scale.set(0.068, 0.054, 0.05);
+      fist.position.set(0.065, -0.012, 0.0);
       const cuff = new THREE.Mesh(cuffGeo, am);
       cuff.rotation.z = Math.PI / 2;
-      cuff.position.set(s * 0.005, 0, 0);
+      cuff.position.set(0.005, 0, 0);
       for (const m of [fist, cuff]) {
         m.castShadow = true;
         g.add(m);
       }
       hand.add(g);
     }
+  }
+
+  /** Oriente un os : rotation R exprimée dans l'espace du modèle, appliquée à sa pose de repos. */
+  setModelRot(bone, R) {
+    _q3.copy(this.root.quaternion).multiply(R).multiply(this.rest.modelQ.get(bone));
+    setWorldQuat(bone, _q3);
+  }
+
+  /** Oriente un os avec une orientation monde "de référence" (comme si l'os était au repos). */
+  setFrameRot(bone, Q) {
+    _q3.copy(Q).multiply(this.rest.modelQ.get(bone));
+    setWorldQuat(bone, _q3);
   }
 
   resetFight() {
@@ -158,7 +226,7 @@ export class Fighter {
     this.stateTime = 0;
     this.attack = null;
     this.queued = null;
-    this.queueTime = 0;
+    this.buffer = null;
     this.blocking = false;
     this.blockAmt = 0;
     this.dodge = null;
@@ -212,7 +280,7 @@ export class Fighter {
     this.root.rotation.set(0, yaw, 0);
     this.root.updateMatrixWorld(true);
     for (const f of this.feet) {
-      f.planted.copy(f.stance).setY(ANKLE_H);
+      f.planted.copy(f.stance).setY(this.ankleH);
       this.root.localToWorld(f.planted);
       f.pos.copy(f.planted);
       f.stepping = false;
@@ -222,15 +290,24 @@ export class Fighter {
   }
 
   // ------------------------------------------------------------------ actions
+  /**
+   * Demande de frappe. Si le combattant ne peut pas frapper tout de suite
+   * (coup en cours, encaisse un coup, esquive...), la demande est mémorisée
+   * dans un tampon et exécutée dès que possible : aucune touche n'est perdue.
+   */
   requestAttack(id) {
     if (this.isReferee) return;
     if (this.state === 'idle') {
+      this.buffer = null;
       this.startAttack(id);
-    } else if (this.state === 'attack' && this.attack) {
-      // tampon pour enchaîner
-      this.queued = id;
-      this.queueTime = 0.35;
+    } else {
+      this.buffer = { id, t: this.game.time, during: this.state === 'attack' ? this.attackSerial : -1 };
     }
+  }
+
+  /** Durée de validité d'une frappe mémorisée hors enchaînement. */
+  static get BUFFER_TIME() {
+    return 0.6;
   }
 
   startAttack(id) {
@@ -241,7 +318,13 @@ export class Fighter {
       s: m.startup / speed, a: m.active / speed, r: m.recovery / speed,
       hitDone: false, power: this.staminaFactor(), serial: ++this.attackSerial,
       footStart: null, target: new THREE.Vector3(), result: null,
+      lunge: m.lunge,
     };
+    if (this.opponent) {
+      const o = this.opponent.root.position;
+      const d = Math.hypot(o.x - this.root.position.x, o.z - this.root.position.z);
+      this.attack.lunge = m.lunge + THREE.MathUtils.clamp(d - m.ideal - m.lunge, 0, 0.4);
+    }
     this.stamina = Math.max(0, this.stamina - m.stamina);
     this.lastAttackTime = this.game.time;
     this.stats.thrown++;
@@ -257,7 +340,14 @@ export class Fighter {
   }
 
   requestDodge(dir) {
-    if (this.isReferee || this.state !== 'idle' || this.dodgeCooldown > 0 || this.stamina < 6) return;
+    if (this.isReferee) return;
+    if (this.state !== 'idle' || this.dodgeCooldown > 0) {
+      // mémorisée brièvement (fin de coup, fin de récupération)
+      this.dodgeBuffer = { dir, t: this.game.time };
+      return;
+    }
+    if (this.stamina < 6) return;
+    this.dodgeBuffer = null;
     this.stamina -= 7;
     this.dodge = { dir, t: 0, dur: 0.42 };
     this.dodgeCooldown = 0.6;
@@ -320,14 +410,26 @@ export class Fighter {
     switch (this.state) {
       case 'idle':
         this.blocking = this.input.block && this.stamina > 1;
+        if (this.dodgeBuffer && this.dodgeCooldown <= 0) {
+          const db = this.dodgeBuffer;
+          this.dodgeBuffer = null;
+          if (this.game.time - db.t < 0.3) this.requestDodge(db.dir);
+          if (this.state === 'dodge') break;
+        }
+        if (this.buffer) {
+          const b = this.buffer;
+          this.buffer = null;
+          const fresh = this.game.time - b.t < Fighter.BUFFER_TIME || b.during === this.attackSerial;
+          if (fresh) this.startAttack(b.id);
+        }
         break;
       case 'attack': {
         const a = this.attack;
         a.t += dt;
-        this.queueTime -= dt;
-        if (a.t >= a.s + a.a + a.r * 0.55 && this.queued && this.queueTime > 0) {
-          const q = this.queued;
-          this.queued = null;
+        // enchaînement : une frappe pressée pendant ce coup part dès la moitié du retour en garde
+        if (a.t >= a.s + a.a + a.r * 0.45 && this.buffer && this.buffer.during === a.serial) {
+          const q = this.buffer.id;
+          this.buffer = null;
           this.setState('idle');
           this.startAttack(q);
         } else if (a.t >= a.s + a.a + a.r) {
@@ -447,7 +549,7 @@ export class Fighter {
     if (this.state === 'attack') {
       const a = this.attack;
       const ext0 = a.s * 0.45;
-      if (a.t > ext0 && a.t < a.s + a.a) root.position.addScaledVector(fwd, (a.m.lunge / (a.s - ext0 + a.a)) * dt);
+      if (a.t > ext0 && a.t < a.s + a.a) root.position.addScaledVector(fwd, (a.lunge / (a.s - ext0 + a.a)) * dt);
     }
     if (this.state === 'dodge') {
       const d = this.dodge;
@@ -477,7 +579,13 @@ export class Fighter {
 
   // ------------------------------------------------------------------ zones de frappe
   headCenter(out) {
-    return this.bones.Head.localToWorld(out.set(0, 8, 2.5));
+    const B = this.bones;
+    B.Head.getWorldPosition(out);
+    if (B.HeadTop_End) out.lerp(B.HeadTop_End.getWorldPosition(_v3), 0.45);
+    else out.y += 0.08;
+    // léger décalage vers le visage
+    B.Head.getWorldQuaternion(_q3).multiply(_q4.copy(this.rest.modelQ.get(B.Head)).invert());
+    return out.addScaledVector(_v3.set(0, 0, 1).applyQuaternion(_q3), 0.025);
   }
 
   /** Zones du corps pour les collisions : sphère (tête) et capsules (corps, jambes). */
@@ -493,12 +601,12 @@ export class Fighter {
     }
     const z = this._zones;
     this.headCenter(z.head.c);
-    B.Hips.localToWorld(z.body.a.set(0, 12, 0));
-    B.Spine2.localToWorld(z.body.b.set(0, 12, 2));
+    B.Spine.getWorldPosition(z.body.a);
+    B.Spine2.getWorldPosition(z.body.b).lerp(B.Neck.getWorldPosition(_v3), 0.7);
     B.LeftUpLeg.getWorldPosition(z.legL.a);
-    B.LeftLeg.localToWorld(z.legL.b.set(0, -12, 0));
+    B.LeftLeg.getWorldPosition(z.legL.b).lerp(B.LeftFoot.getWorldPosition(_v3), 0.27);
     B.RightUpLeg.getWorldPosition(z.legR.a);
-    B.RightLeg.localToWorld(z.legR.b.set(0, -12, 0));
+    B.RightLeg.getWorldPosition(z.legR.b).lerp(B.RightFoot.getWorldPosition(_v3), 0.27);
     return z;
   }
 
@@ -509,12 +617,15 @@ export class Fighter {
     if (!a) return out;
     const B = this.bones;
     if (a.m.kind === 'punch') {
-      const s = a.m.limb === 'L' ? 1 : -1;
       const hand = a.m.limb === 'L' ? B.LeftHand : B.RightHand;
-      out.push({ p: hand.localToWorld(new THREE.Vector3(s * 7, -1, 0)), r: 0.065 });
+      const fore = a.m.limb === 'L' ? B.LeftForeArm : B.RightForeArm;
+      const p = hand.getWorldPosition(new THREE.Vector3());
+      const dir = p.clone().sub(fore.getWorldPosition(_v3)).normalize();
+      out.push({ p: p.addScaledVector(dir, 0.07), r: 0.065 });
     } else {
-      out.push({ p: B.RightFoot.getWorldPosition(new THREE.Vector3()), r: 0.08 });
-      out.push({ p: B.RightLeg.localToWorld(new THREE.Vector3(0, -30, 0)), r: 0.08 });
+      const foot = B.RightFoot.getWorldPosition(new THREE.Vector3());
+      out.push({ p: foot, r: 0.08 });
+      out.push({ p: B.RightLeg.getWorldPosition(new THREE.Vector3()).lerp(foot, 0.68), r: 0.08 });
     }
     return out;
   }
@@ -718,33 +829,35 @@ export class Fighter {
 
     // --- application au squelette
     const rootQ = this.root.quaternion;
-    B.Hips.position.set(
-      this.hipsRest.x + P.shiftX * 100,
-      this.hipsRest.y - P.crouch * 100,
-      this.hipsRest.z + P.shiftZ * 100,
-    );
-    B.Hips.quaternion.setFromEuler(_e.set(P.leanX * 0.3, P.hipsYaw, P.leanZ * 0.3, 'YXZ'));
-    const sy = P.spineYaw / 3;
-    _q1.setFromEuler(_e.set(P.leanX * 0.24, sy, P.leanZ * 0.24, 'YXZ'));
-    B.Spine.quaternion.copy(_q1);
-    B.Spine1.quaternion.copy(_q1);
-    B.Spine2.quaternion.copy(_q1);
-    B.LeftShoulder.quaternion.setFromAxisAngle(V3Z, P.raiseL * 0.35);
-    B.RightShoulder.quaternion.setFromAxisAngle(V3Z, -P.raiseR * 0.35);
-    B.LeftHand.quaternion.identity();
-    B.RightHand.quaternion.identity();
+    // bassin : position (espace modèle -> repère du parent du bassin)
+    const hp = _v1.copy(this.rest.modelPos.get(B.Hips)).add(_v2.set(P.shiftX, -P.crouch, P.shiftZ));
     this.root.updateMatrixWorld(true);
+    this.root.localToWorld(hp);
+    B.Hips.parent.worldToLocal(hp);
+    B.Hips.position.copy(hp);
+    // bassin + colonne : rotations cumulées dans l'espace du modèle
+    const Rh = _qa.setFromEuler(_e.set(P.leanX * 0.3, P.hipsYaw, P.leanZ * 0.3, 'YXZ'));
+    this.setModelRot(B.Hips, Rh);
+    const Rs = _qb.setFromEuler(_e.set(P.leanX * 0.24, P.spineYaw / 3, P.leanZ * 0.24, 'YXZ'));
+    const Rc = _qc.copy(Rh).multiply(Rs);
+    this.setModelRot(B.Spine, Rc);
+    Rc.multiply(Rs);
+    this.setModelRot(B.Spine1, Rc);
+    Rc.multiply(Rs);
+    this.setModelRot(B.Spine2, Rc);
+    this.setModelRot(B.LeftShoulder, _qd.copy(Rc).multiply(_q1.setFromAxisAngle(V3Z, P.raiseL * 0.35)));
+    this.setModelRot(B.RightShoulder, _qd.copy(Rc).multiply(_q1.setFromAxisAngle(V3Z, -P.raiseR * 0.35)));
+    B.LeftHand.quaternion.copy(this.rest.localQ.get(B.LeftHand));
+    B.RightHand.quaternion.copy(this.rest.localQ.get(B.RightHand));
 
     // tête : regarde l'adversaire
     _q2.setFromAxisAngle(_yAxis, this.yaw + P.headYaw);
     _q1.setFromEuler(_e.set(P.headPitch, 0, P.headRoll, 'YXZ'));
     _q2.multiply(_q1);
-    B.Spine2.getWorldQuaternion(_q1);
-    _q1.slerp(_q2, 0.5);
-    setWorldQuat(B.Neck, _q1);
-    B.Neck.updateMatrixWorld(true);
-    setWorldQuat(B.Head, _q2);
-    B.Head.updateMatrixWorld(true);
+    _q1.copy(this.root.quaternion).multiply(Rc).slerp(_q2, 0.5);
+    this.setFrameRot(B.Neck, _q1);
+    this.setFrameRot(B.Head, _q2);
+    this.root.updateMatrixWorld(true);
 
     // pieds
     this.updateFeet(dt, kickFoot);
@@ -756,7 +869,7 @@ export class Fighter {
       solveTwoBone(f.chain, f.pos, pole, rootQ);
       _q2.setFromAxisAngle(_yAxis, this.yaw + f.yaw + (kick ? 1.2 : 0));
       if (kick) _q2.multiply(_q1.setFromAxisAngle(V3X, 0.9));
-      setWorldQuat(f.bone, _q2);
+      this.setFrameRot(f.bone, _q2);
       f.bone.updateMatrixWorld(true);
     }
 
@@ -773,7 +886,7 @@ export class Fighter {
     for (const f of this.feet) {
       if (kickFoot && f.side === -1) {
         f.pos.copy(kickFoot);
-        f.planted.copy(kickFoot).setY(ANKLE_H);
+        f.planted.copy(kickFoot).setY(this.ankleH);
         f.stepping = false;
         continue;
       }
@@ -781,7 +894,7 @@ export class Fighter {
         f.t += dt / f.dur;
         const t = Math.min(1, f.t);
         f.pos.lerpVectors(f.from, f.to, easeInOut(t));
-        f.pos.y = ANKLE_H + Math.sin(t * Math.PI) * 0.07;
+        f.pos.y = this.ankleH + Math.sin(t * Math.PI) * 0.07;
         if (t >= 1) {
           f.stepping = false;
           f.planted.copy(f.to);
@@ -797,7 +910,7 @@ export class Fighter {
     let bestErr = 0;
     for (const f of this.feet) {
       if (f.stepping || (kickFoot && f.side === -1)) continue;
-      const desired = this.root.localToWorld(_v3.copy(f.stance).setY(ANKLE_H).add(_v1.set(this.p.shiftX * 0.5, 0, 0)));
+      const desired = this.root.localToWorld(_v3.copy(f.stance).setY(this.ankleH).add(_v1.set(this.p.shiftX * 0.5, 0, 0)));
       desired.addScaledVector(vel, 0.14);
       const err = desired.distanceTo(f.planted);
       if (err > (grounded ? 0.05 : 0.1) && err > bestErr) {
@@ -934,11 +1047,11 @@ export class Fighter {
       // la cheville dépasse la cible : c'est le tibia qui frappe
       impactL.x += high ? 0.14 : 0.12;
       impactL.z -= 0.02;
-      const start = a.footStart || _w.copy(STANCE_R).setY(ANKLE_H);
+      const start = a.footStart || _w.copy(STANCE_R).setY(this.ankleH);
       const chamber = _c.set(-0.05, high ? 0.85 : 0.45, 0.2);
       const f = _h;
       if (rec > 0) {
-        const back = _o.copy(STANCE_R).setY(ANKLE_H);
+        const back = _o.copy(STANCE_R).setY(this.ankleH);
         if (rec < 0.5) {
           f.lerpVectors(impactL, _po.copy(chamber).setY(chamber.y * 0.8), easeOut(rec * 2));
         } else {
@@ -950,7 +1063,7 @@ export class Fighter {
           .addScaledVector(impactL, ext * ext);
       } else {
         f.lerpVectors(start, chamber, wind);
-        f.y = Math.max(f.y, ANKLE_H);
+        f.y = Math.max(f.y, this.ankleH);
       }
       res.foot = this.root.localToWorld(_kf.copy(f));
       res.hipsYaw = body(0.4, high ? 1.25 : 0.9);
@@ -992,7 +1105,7 @@ export class Fighter {
     _q1.copy(this.root.quaternion).invert().multiply(this.snapshot.hipsWorldQ);
     this.snapshot.q.Hips.copy(_q1);
     for (const f of this.feet) {
-      f.planted.copy(f.stance).setY(ANKLE_H);
+      f.planted.copy(f.stance).setY(this.ankleH);
       this.root.localToWorld(f.planted);
       f.pos.copy(f.planted);
       f.stepping = false;

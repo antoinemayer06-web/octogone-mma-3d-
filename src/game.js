@@ -27,7 +27,7 @@ export const FIGHTERS = {
 };
 
 export class Game {
-  constructor({ renderer, template, settings, audio, hud, onEnd }) {
+  constructor({ renderer, templates, settings, audio, hud, onEnd }) {
     this.renderer = renderer;
     this.settings = settings;
     this.audio = audio;
@@ -48,9 +48,9 @@ export class Game {
     this.fx = new FX(scene);
     this.fx.setViolence(this.violence);
 
-    this.player = new Fighter(this, template, { ...FIGHTERS.player, isPlayer: true });
-    this.enemy = new Fighter(this, template, FIGHTERS.ai);
-    this.referee = new Fighter(this, template, { name: 'Arbitre', referee: true, skin: 0xc69072 });
+    this.player = new Fighter(this, templates.red, { ...FIGHTERS.player, isPlayer: true });
+    this.enemy = new Fighter(this, templates.blue, FIGHTERS.ai);
+    this.referee = new Fighter(this, templates.referee, { name: 'Arbitre', referee: true, skin: 0xc69072 });
     this.player.opponent = this.enemy;
     this.enemy.opponent = this.player;
     for (const f of [this.player, this.enemy, this.referee]) {
@@ -152,8 +152,11 @@ export class Game {
       scale = this.slowmoScale;
     }
     const simMul = Number(params.get('speed')) || 1;
-    const steps = Math.max(1, Math.round(simMul));
-    for (let i = 0; i < steps; i++) this.step(dtReal * scale, dtReal, input);
+    // sous-pas de 1/60 s max : les collisions des frappes ne ratent jamais une frame,
+    // même quand le jeu tourne lentement (mobile).
+    const sub = Math.max(1, Math.ceil(dtReal / (1 / 60 + 1e-4)));
+    const steps = Math.max(1, Math.round(simMul)) * sub;
+    for (let i = 0; i < steps; i++) this.step((dtReal * scale) / sub, dtReal / sub, input);
     this.updateCamera(dtReal);
     this.arena.update(dtReal, this.excitement);
     this.adaptQuality(dtReal);

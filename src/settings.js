@@ -16,6 +16,10 @@ try {
 
 export const settings = Object.assign({}, defaults, stored);
 
+// Premier lancement sur mobile / tablette : qualité basse par défaut
+const touch = !!window.matchMedia?.('(pointer: coarse)').matches && navigator.maxTouchPoints > 0;
+if (touch && !stored.quality) settings.quality = 'low';
+
 export function saveSettings() {
   try {
     localStorage.setItem(KEY, JSON.stringify(settings));

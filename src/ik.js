@@ -74,22 +74,23 @@ export function solveTwoBone(chain, target, poleDir, rootQ) {
   _bend.crossVectors(_n, _dir).normalize();
 
   frameQuat(chain.restDirU, chain.restBendU, rootQ, _up, _bend, _q);
+  _q.multiply(chain.restQU);
   setWorldQuat(upper, _q);
   upper.updateMatrixWorld(true);
   // orthogonalise le pli pour l'os inférieur
   frameQuat(chain.restDirL, chain.restBendL, rootQ, _low, _bend, _q);
+  _q.multiply(chain.restQL);
   setWorldQuat(lower, _q);
   lower.updateMatrixWorld(true);
   return _elbow;
 }
 
-/** Prépare une chaîne à partir des positions de repos. bendToward = direction (locale modèle) du pli au repos */
+/**
+ * Prépare une chaîne à partir de la pose de repos. À appeler quand la racine du
+ * combattant est à l'identité (espace monde = espace modèle).
+ * bendToward = direction (espace modèle) vers laquelle le membre se plie.
+ */
 export function makeChain(upper, lower, end, bendToward) {
-  const restDirU = lower.position.clone().normalize();
-  const restDirL = end.position.clone().normalize();
-  const restBendU = new THREE.Vector3().crossVectors(restDirU, bendToward).normalize();
-  const restBendL = new THREE.Vector3().crossVectors(restDirL, bendToward).normalize();
-  // longueurs en mètres (os à l'échelle 0.01 dans l'armature)
   const p0 = new THREE.Vector3();
   const p1 = new THREE.Vector3();
   const p2 = new THREE.Vector3();
@@ -97,8 +98,14 @@ export function makeChain(upper, lower, end, bendToward) {
   upper.getWorldPosition(p0);
   lower.getWorldPosition(p1);
   end.getWorldPosition(p2);
+  const restDirU = p1.clone().sub(p0).normalize();
+  const restDirL = p2.clone().sub(p1).normalize();
+  const restBendU = new THREE.Vector3().crossVectors(restDirU, bendToward).normalize();
+  const restBendL = new THREE.Vector3().crossVectors(restDirL, bendToward).normalize();
   return {
     upper, lower, end, restDirU, restDirL, restBendU, restBendL,
+    restQU: upper.getWorldQuaternion(new THREE.Quaternion()),
+    restQL: lower.getWorldQuaternion(new THREE.Quaternion()),
     l1: p0.distanceTo(p1), l2: p1.distanceTo(p2),
   };
 }

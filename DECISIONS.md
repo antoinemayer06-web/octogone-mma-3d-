@@ -53,3 +53,13 @@ Chaque fois qu'un point était ambigu, l'option la plus simple a été retenue.
 
 ## Arbitre
 - Troisième personnage (même modèle) qui se tient à distance, s'interpose lors des knockdowns et agite les bras à l'arrêt du combat.
+
+## V2 — mobile, PWA, Vercel, frappes, modèles réalistes
+- **Frappes qui ne partaient pas** : une touche pressée pendant une autre action (coup encaissé, esquive, fin d'un coup) était perdue. Ajout d'un *buffer* : la frappe est mémorisée 0,6 s et part dès que possible (enchaînements inclus). Même chose pour l'esquive (0,3 s).
+- Un coup lancé un peu trop loin avance automatiquement jusqu'à 40 cm de plus (« aimantation ») ; chaque coup a une distance idéale. Le crochet et l'uppercut restent des coups courts.
+- Simulation découpée en pas de 1/60 s maximum : sur un téléphone lent, les coups ne « traversent » plus la cible.
+- **Mobile** : joystick flottant à gauche, boutons à droite (Pointer Events, multi-touch). Détection par `(pointer: coarse)` ; forçable avec `?touch`. Plein écran + verrouillage paysage au début du combat quand le navigateur l'autorise ; sinon un écran demande de tourner le téléphone.
+- Sur téléphone, la qualité par défaut est « Basse » (modifiable dans le menu).
+- **PWA** : `vite-plugin-pwa`, mise à jour automatique, cache de tous les fichiers (y compris les modèles, jusqu'à 40 Mo chacun). Icônes générées (octogone rouge « IC FC »).
+- **Vercel** : `vercel.json` (framework Vite, sortie `dist`, `sw.js` jamais mis en cache). Les chemins sont relatifs (`base: './'`), donc le même build marche sur GitHub Pages et Vercel.
+- **Modèles réalistes** : n'importe quel personnage au squelette Mixamo (`.fbx` ou `.glb`) déposé dans `public/models` sous le nom `fighter-red`, `fighter-blue` ou `fighter`. Normalisation automatique (orientation, taille 1,80 m, pieds au sol), conservation de ses textures, seul le short est recoloré. L'animation reste procédurale : aucune animation Mixamo n'est nécessaire. Testé avec un avatar ReadyPlayerMe et des personnages Mixamo (GLB et FBX). Aucun modèle réaliste n'est livré par défaut car leurs licences interdisent la redistribution dans un dépôt public.

@@ -9,49 +9,56 @@ import * as THREE from 'three';
 
 const W = 1024;
 const H = 512;
-const HEAD_C = new THREE.Vector3(0, 1.66, 0.0);
-const HEAD_Y0 = 1.48;
-const HEAD_DY = 0.34;
-const TORSO_Y0 = 0.95;
-const TORSO_DY = 0.57;
-const LEG_DY = 0.95;
-
 const TAU = Math.PI * 2;
 
-/** Ajoute les attributs duv + region à une géométrie skinnée (une seule fois). */
-export function prepareGeometry(geometry) {
+/**
+ * Ajoute les attributs duv + region à une géométrie skinnée (une seule fois).
+ * positions : positions des sommets en pose de repos dans l'espace normalisé
+ * (mètres, +Y haut, +Z avant, gauche du personnage sur +X).
+ * ref : repères tirés du squelette (centre de la tête, hauteur du cou et du bassin).
+ */
+export function prepareGeometry(geometry, positions, ref) {
   if (geometry.userData.dmgPrepared) return;
-  const pos = geometry.attributes.position;
-  const n = pos.count;
+  const n = positions.length / 3;
   const duv = new Float32Array(n * 2);
   const region = new Float32Array(n);
+  const hc = ref.headC;
+  const headY0 = ref.neckY - 0.02;
+  const headDY = 0.34;
+  const torsoY0 = ref.hipsY - 0.09;
+  const torsoTop = ref.neckY + 0.02;
+  const torsoDY = torsoTop - torsoY0;
+  const torsoX = Math.max(0.17, ref.shoulderX * 1.35);
+  const legX = ref.legX;
+  const shortsLow = ref.hipsY - 0.34;
+  const shortsHigh = ref.hipsY + 0.04;
   for (let i = 0; i < n; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
+    const x = positions[i * 3];
+    const y = positions[i * 3 + 1];
+    const z = positions[i * 3 + 2];
     let u = -1;
     let v = -1;
     let r = 0; // 0 peau, 1 short, 2 torse, 3 jambes (sous le short)
     const ax = Math.abs(x);
-    if (y > 1.5 && ax < 0.16) {
-      const a = Math.atan2(x - HEAD_C.x, z - HEAD_C.z);
+    if (y > ref.neckY && ax < 0.16) {
+      const a = Math.atan2(x - hc.x, z - hc.z);
       u = (0.5 + a / TAU) * 0.5;
-      v = THREE.MathUtils.clamp((y - HEAD_Y0) / HEAD_DY, 0, 1);
-    } else if (y >= TORSO_Y0 && y <= 1.52 && ax < 0.215) {
+      v = THREE.MathUtils.clamp((y - headY0) / headDY, 0, 1);
+    } else if (y >= torsoY0 && y <= torsoTop && ax < torsoX) {
       const a = Math.atan2(x, z);
       u = 0.5 + (0.5 + a / TAU) * 0.25;
-      v = THREE.MathUtils.clamp((y - TORSO_Y0) / TORSO_DY, 0, 1);
-    } else if (y < TORSO_Y0 && ax < 0.3) {
+      v = THREE.MathUtils.clamp((y - torsoY0) / torsoDY, 0, 1);
+    } else if (y < torsoY0 && ax < legX * 3.3) {
       const side = x > 0 ? 0 : 1;
-      const x0 = x > 0 ? 0.09 : -0.09;
+      const x0 = x > 0 ? legX : -legX;
       const a = Math.atan2(x - x0, z);
       u = 0.75 + side * 0.125 + (0.5 + a / TAU) * 0.125;
-      v = THREE.MathUtils.clamp(y / LEG_DY, 0, 1);
+      v = THREE.MathUtils.clamp(y / torsoY0, 0, 1);
     }
     // régions vêtements
-    if (ax < 0.26 && y > 0.7 && y < 1.08) r = 1; // short
-    else if (ax < 0.24 && y >= 1.08 && y < 1.52) r = 2; // torse
-    else if (ax < 0.3 && y <= 0.7) r = 3; // bas des jambes
+    if (ax < legX * 3.0 && y > shortsLow && y < shortsHigh) r = 1; // short
+    else if (ax < torsoX * 1.1 && y >= shortsHigh && y < torsoTop) r = 2; // torse
+    else if (ax < legX * 3.3 && y <= shortsLow) r = 3; // bas des jambes
     duv[i * 2] = u;
     duv[i * 2 + 1] = v;
     region[i] = r;
@@ -62,16 +69,29 @@ export function prepareGeometry(geometry) {
 }
 
 /**
- * Crée le matériau PBR du combattant avec couleurs par région + texture de dégâts.
- * colors: [peau, short, torse, jambes]
+ * Matériau PBR du combattant : texture de dégâts peinte par-dessus.
+ * - modèle sans texture (Xbot) : couleurs par région [peau, short, torse, jambes]
+ * - modèle texturé : on garde ses textures et on recolore seulement le short
+ *   (pour distinguer les deux coins même avec le même modèle).
  */
-export function createFighterMaterial(colors, dmgTexture) {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0.0 });
+export function createFighterMaterial(colors, dmgTexture, base = null, recolorShorts = true) {
+  let mat;
+  if (base) {
+    mat = base.clone();
+    if (!mat.isMeshStandardMaterial) {
+      mat = new THREE.MeshStandardMaterial({ map: base.map || null, color: base.color || 0xffffff, normalMap: base.normalMap || null });
+    }
+  } else {
+    mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0.0 });
+  }
+  const useRegion = base ? 0 : 1;
   const uniforms = {
     regionColors: { value: colors.map((c) => new THREE.Color(c)) },
     dmgMap: { value: dmgTexture },
     sweat: { value: 0 },
     flash: { value: 0 },
+    useRegion: { value: useRegion },
+    recolor: { value: base && recolorShorts ? 1 : 0 },
   };
   mat.userData.uniforms = uniforms;
   mat.onBeforeCompile = (shader) => {
@@ -93,17 +113,27 @@ export function createFighterMaterial(colors, dmgTexture) {
         '#include <common>',
         `#include <common>
         uniform vec3 regionColors[4]; uniform sampler2D dmgMap; uniform float sweat; uniform float flash;
+        uniform float useRegion; uniform float recolor;
         varying vec2 vDuv; varying float vRegion; float skinMask; float bloodMask;`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        vec3 rc = regionColors[0];
-        if (vRegion > 0.5 && vRegion < 1.5) rc = regionColors[1];
-        else if (vRegion >= 1.5 && vRegion < 2.5) rc = regionColors[2];
-        else if (vRegion >= 2.5) rc = regionColors[3];
-        diffuseColor.rgb = rc;
-        skinMask = (distance(rc, regionColors[0]) < 0.001) ? 1.0 : 0.0;
+        bool isShorts = vRegion > 0.5 && vRegion < 1.5;
+        if (useRegion > 0.5) {
+          vec3 rc = regionColors[0];
+          if (isShorts) rc = regionColors[1];
+          else if (vRegion >= 1.5 && vRegion < 2.5) rc = regionColors[2];
+          else if (vRegion >= 2.5) rc = regionColors[3];
+          diffuseColor.rgb = rc;
+          skinMask = (distance(rc, regionColors[0]) < 0.001) ? 1.0 : 0.0;
+        } else {
+          skinMask = isShorts ? 0.0 : 1.0;
+          if (isShorts && recolor > 0.5) {
+            float l = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+            diffuseColor.rgb = regionColors[1] * (0.35 + l * 1.4);
+          }
+        }
         bloodMask = 0.0;
         if (vDuv.x >= 0.0 && skinMask > 0.5) {
           vec4 dm = texture2D(dmgMap, vDuv);
@@ -119,7 +149,7 @@ export function createFighterMaterial(colors, dmgTexture) {
         roughnessFactor = mix(roughnessFactor, 0.18, bloodMask);`,
       );
   };
-  mat.customProgramCacheKey = () => 'fighterMat';
+  mat.customProgramCacheKey = () => 'fighterMat' + (base ? (base.map ? 'T' : 'B') : 'R');
   return mat;
 }
 

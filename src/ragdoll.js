@@ -81,21 +81,29 @@ export class Ragdoll {
     for (const def of PARTS) {
       const bone = B[def.bone];
       const end = B[def.end];
-      // axe local (repos) de l'os vers son enfant, en mètres
-      const axis = new THREE.Vector3();
-      for (let o = end; o && o !== bone; o = o.parent) axis.add(o.position);
-      axis.multiplyScalar(0.01);
-      let len = axis.length();
-      const dir = axis.clone().normalize();
+      // axe de l'os vers son enfant, exprimé dans le repère local de l'os (mètres)
+      const bw = bone.getWorldPosition(new THREE.Vector3());
+      const ew = end.getWorldPosition(new THREE.Vector3());
+      const bq = bone.getWorldQuaternion(new THREE.Quaternion());
+      const invBq = bq.clone().invert();
+      let len = bw.distanceTo(ew);
+      const dir = ew.clone().sub(bw).applyQuaternion(invBq).normalize();
       if (def.extra) len += def.extra;
       const half = dir.clone().multiplyScalar(len / 2);
+      // orientation de la forme : Y le long de l'os, X vers la gauche du modèle
+      const leftL = new THREE.Vector3(1, 0, 0).applyQuaternion(f.root.quaternion).applyQuaternion(invBq);
+      leftL.addScaledVector(dir, -leftL.dot(dir));
+      if (leftL.lengthSq() < 1e-6) leftL.set(1, 0, 0).addScaledVector(dir, -dir.x);
+      leftL.normalize();
+      const fwdL = new THREE.Vector3().crossVectors(leftL, dir);
+      const shapeQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(leftL, dir, fwdL));
       let shape;
       if (def.sphere) {
         shape = new CANNON.Sphere(def.r);
       } else {
-        const ax = Math.abs(dir.x) > Math.abs(dir.y) ? 'x' : 'y';
-        const he = ax === 'x' ? new CANNON.Vec3(len / 2, def.r, def.r) : new CANNON.Vec3(def.r * (def.name === 'pelvis' || def.name === 'chest' ? 1.2 : 1), len / 2, def.r * (def.name === 'chest' ? 0.75 : 1));
-        shape = new CANNON.Box(he);
+        const wide = def.name === 'pelvis' || def.name === 'chest' ? 1.2 : 1;
+        const deep = def.name === 'chest' ? 0.75 : 1;
+        shape = new CANNON.Box(new CANNON.Vec3(def.r * wide, len / 2, def.r * deep));
       }
       bone.getWorldPosition(_p);
       bone.getWorldQuaternion(_q);
@@ -107,7 +115,7 @@ export class Ragdoll {
         linearDamping: 0.08,
         angularDamping: damping,
       });
-      body.addShape(shape);
+      body.addShape(shape, new CANNON.Vec3(0, 0, 0), new CANNON.Quaternion(shapeQ.x, shapeQ.y, shapeQ.z, shapeQ.w));
       body.collisionFilterGroup = 2;
       body.collisionFilterMask = 1;
       body.velocity.copy(vel);
@@ -177,7 +185,7 @@ export class Ragdoll {
   applyToBones() {
     const f = this.fighter;
     const B = f.bones;
-    for (const n of FREE_BONES) B[n].quaternion.identity();
+    for (const n of FREE_BONES) B[n].quaternion.copy(f.rest.localQ.get(B[n]));
     for (const part of this.parts) {
       const b = part.body;
       _q.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
