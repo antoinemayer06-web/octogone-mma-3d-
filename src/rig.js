@@ -103,7 +103,7 @@ export function prepareTemplate(scene, label = 'modèle') {
     prepareGeometry(o.geometry, out, ref);
   });
   container.userData.textured = textured;
-  // options déclarées dans le fichier (outil tools/autorig.mjs) : gants déjà modélisés, short d'origine
+  // options déclarées dans le fichier (outil tools/humans/build.py) : gants modélisés ou non, recoloration du short
   const flags = {};
   scene.traverse((o) => Object.assign(flags, o.userData?.ironcage || {}));
   container.userData.flags = flags;

@@ -1,11 +1,12 @@
 MODÈLES DES COMBATTANTS
 =======================
 
-public/models/fighters/ contient les 5 combattants du jeu (leo, kane, sven,
-malik, diego). Ce sont les modèles fournis (sans squelette) auxquels
-tools/autorig.mjs a ajouté un squelette Mixamo (voir README.md).
-La liste des combattants (nom, niveau, frappes, statistiques) est dans
-src/roster.js : le champ « model » donne le nom du fichier.
+public/models/fighters/ contient les personnages du jeu, générés par
+tools/humans/build.py à partir des données libres MakeHuman (CC0) :
+ - rookie_1, rookie_2, rookie_3 : votre combattant (3 stades de progression)
+ - diego, malik, kane, leo, sven : les 5 adversaires (niveaux 1 à 5)
+Les recettes (morphologie, teint, cheveux, short...) sont dans
+tools/humans/fighters.json ; la liste des combattants dans src/roster.js.
 
-Xbot.glb = arbitre (et modèle de secours si un fichier est invalide).
+Xbot.glb = modèle de secours si un fichier est invalide.
 Aucune animation n'est nécessaire : tout est animé par le jeu.

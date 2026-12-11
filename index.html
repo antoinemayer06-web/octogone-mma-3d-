@@ -27,7 +27,7 @@
       <div class="logo big">IRONCAGE <span>FC</span></div>
       <div class="subtitle">Combat MMA 3D — 3 rounds de 2 minutes</div>
       <div class="menu-buttons">
-        <button id="btn-play" class="primary">Combat rapide</button>
+        <button id="btn-play" class="primary">Carrière</button>
         <button id="btn-violence" data-setting="violence">Violence : <b></b></button>
         <button id="btn-quality" data-setting="quality">Qualité : <b></b></button>
         <button id="btn-controls">Contrôles</button>
@@ -37,7 +37,7 @@
         <div class="vs">VS</div>
         <div class="corner blue"><i></i><span id="menu-p2"></span></div>
       </div>
-      <p class="credits">Combattants : modèles 3D fournis par le créateur du jeu, squelette et animations ajoutés pour le jeu.</p>
+      <p class="credits">Personnages créés pour le jeu à partir des données libres MakeHuman (CC0) : corps, squelette, peau et animations générés par programme.</p>
       <p id="version"></p>
     </div>
 
@@ -45,12 +45,11 @@
       <div class="sel-cols">
         <div class="sel-col red">
           <h3>VOTRE COMBATTANT</h3>
-          <div class="sel-list" id="sel-player-list"></div>
           <div class="sel-detail" id="sel-player-detail"></div>
         </div>
         <div class="sel-vs">VS</div>
         <div class="sel-col blue">
-          <h3>ADVERSAIRE <small>= niveau du combat</small></h3>
+          <h3>ADVERSAIRE <small>5 niveaux à débloquer</small></h3>
           <div class="sel-list" id="sel-enemy-list"></div>
           <div class="sel-detail" id="sel-enemy-detail"></div>
         </div>
@@ -69,7 +68,7 @@
           <div><kbd>Q</kbd> / <kbd>←</kbd></div><div>Reculer</div>
           <div><kbd>Z</kbd> / <kbd>↑</kbd> &nbsp; <kbd>S</kbd> / <kbd>↓</kbd></div><div>Tourner autour de l'adversaire</div>
           <div><kbd>J</kbd> <kbd>K</kbd> <kbd>U</kbd> <kbd>I</kbd> <kbd>L</kbd> <kbd>O</kbd></div><div>Les 6 frappes de votre combattant (affichées en bas à gauche pendant le combat)</div>
-          <div>Maintenir une frappe</div><div>Coup chargé : plus puissant, coûte plus d'énergie</div>
+          <div>Maintenir une frappe</div><div>Coup chargé : plus on maintient, plus il fait mal (mais on est plus exposé)</div>
           <div><kbd>P</kbd></div><div>Attaque spéciale (quand la jauge SPÉCIAL est pleine)</div>
           <div><kbd>Espace</kbd> (maintenir)</div><div>Bloquer (coûte de la stamina)</div>
           <div><kbd>Shift</kbd></div><div>Esquiver (+ direction : côté ou arrière). Juste après une esquive réussie : contre-attaque bonus</div>
@@ -152,9 +151,11 @@
         <div id="end-title"></div>
         <div id="end-method"></div>
         <div id="end-judges"></div>
+        <div id="end-career"></div>
         <table id="end-stats"></table>
         <div class="end-buttons">
           <button id="btn-rematch" class="primary">Revanche</button>
+          <button id="btn-career">Carrière</button>
           <button id="btn-menu">Menu principal</button>
         </div>
       </div>

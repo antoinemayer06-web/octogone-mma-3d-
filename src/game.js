@@ -25,17 +25,17 @@ function distPointSegment(p, a, b) {
 
 /** Options d'affichage d'un combattant à partir de sa fiche (roster). */
 function fighterOpts(profile, corner) {
-  const [first, ...rest] = profile.name.split(' ');
+  const [first, ...rest] = profile.name.trim().split(/\s+/);
   return {
     profile,
-    name: `${first.toUpperCase()} « ${profile.nick.toUpperCase()} » ${rest.join(' ').toUpperCase()}`,
+    name: `${first.toUpperCase()} « ${profile.nick.toUpperCase()} » ${rest.join(' ').toUpperCase()}`.trim(),
     short: rest.join(' ').toUpperCase(),
     skin: 0xc68e6a, shorts: corner === 'red' ? 0xb3141c : 0x1747b8, gloves: 0x141414,
   };
 }
 
 export class Game {
-  constructor({ renderer, templates, settings, audio, hud, onEnd }) {
+  constructor({ renderer, templates, settings, profiles, audio, hud, onEnd }) {
     this.renderer = renderer;
     this.settings = settings;
     this.audio = audio;
@@ -56,14 +56,13 @@ export class Game {
     this.fx = new FX(scene);
     this.fx.setViolence(this.violence);
 
-    const pP = ROSTER_BY_ID[settings.playerId] || ROSTER_BY_ID.leo;
-    const pE = ROSTER_BY_ID[settings.enemyId] || ROSTER_BY_ID.diego;
+    const pP = profiles.player;
+    const pE = profiles.enemy || ROSTER_BY_ID.diego;
     this.player = new Fighter(this, templates.red, { ...fighterOpts(pP, 'red'), isPlayer: true });
     this.enemy = new Fighter(this, templates.blue, fighterOpts(pE, 'blue'));
-    this.referee = new Fighter(this, templates.referee, { name: 'Arbitre', referee: true, skin: 0xc69072 });
     this.player.opponent = this.enemy;
     this.enemy.opponent = this.player;
-    for (const f of [this.player, this.enemy, this.referee]) {
+    for (const f of [this.player, this.enemy]) {
       scene.add(f.root);
       f.ragdoll = new Ragdoll(this.physics, f);
     }
@@ -128,8 +127,6 @@ export class Game {
     }
     this.player.placeAt(-1.6, 0, Math.PI / 2);
     this.enemy.placeAt(1.6, 0, -Math.PI / 2);
-    this.referee.placeAt(0, -2.4, 0);
-    this.referee.refAction = 'separate';
     this.cam.mode = 'intro';
     this.cam.koTime = 0;
     this.hud.announce(`ROUND ${this.round}`, 1.4);
@@ -218,8 +215,6 @@ export class Game {
     // --- combattants
     P.update(dt);
     E.update(dt);
-    this.updateReferee(dt);
-    this.referee.update(dt);
 
     // --- collisions frappes
     if (this.phase === 'fight') {
@@ -255,7 +250,6 @@ export class Game {
           this.phase = 'fight';
           this.phaseTime = 0;
           this.cam.mode = 'tv';
-          this.referee.refAction = null;
         }
         break;
       case 'fight':
@@ -288,7 +282,6 @@ export class Game {
           down.daze = 15;
           this.phase = 'fight';
           this.phaseTime = 0;
-          this.referee.refAction = null;
           this.hud.announce('REPRENEZ !', 0.8);
         }
         break;
@@ -296,7 +289,6 @@ export class Game {
       case 'stoppage':
         if (this.phaseTime > 1.4 && this.result) {
           this.result.winner.victory = true;
-          this.referee.refAction = this.result.method === 'TKO' ? 'stop' : 'stop';
         }
         if (this.phaseTime > 2.6 && this.result.loser.state === 'stunned') {
           // le perdant d'un TKO s'effondre
@@ -399,7 +391,6 @@ export class Game {
     this.phase = 'decisionWait';
     this.phaseTime = 0;
     if (winner) winner.victory = true;
-    this.referee.refAction = 'raise';
     this.hud.announce(method.toUpperCase(), 2.5);
     this.audio.roar(1);
     setTimeout(() => {
@@ -417,7 +408,6 @@ export class Game {
     this.endShown = false;
     const elapsed = ROUND_TIME - this.clock;
     this.result = { winner, loser, method, round: this.round, time: elapsed };
-    this.referee.refAction = 'stop';
     loser.attack = null;
     if (loser.state === 'collapse') {
       loser.collapse.kind = 'ko';
@@ -438,7 +428,8 @@ export class Game {
     } else {
       loser.stun(10);
     }
-    this.hud.announce(method === 'KO' ? 'K.O. !' : 'T.K.O. !', 2.6);
+    const broken = method.match(/\((.+)\)/);
+    this.hud.announce(method === 'KO' ? 'K.O. !' : broken ? broken[1].toUpperCase() + ' !' : 'T.K.O. !', 2.6);
     this.audio.bell(5);
     this.audio.roar(1.4);
     this.audio.setCrowd(1);
@@ -515,7 +506,11 @@ export class Game {
     }
 
     let dmg = m.damage * att.attackPower() * (0.9 + Math.random() * 0.2);
-    const charged = a.charge > 0.2;
+    const chargeK = clamp(a.charge / att.constructor.MAX_CHARGE, 0, 1);
+    const charged = chargeK > 0.5;
+    // armer un coup chargé expose : on encaisse plus fort pendant la charge
+    const defCharging = def.state === 'attack' && def.attack && def.attack.charge > 0 && def.attack.t < def.attack.s;
+    if (defCharging) dmg *= 1.25;
     // contre : frappe lancée juste après une esquive / parade, ou qui cueille l'adversaire en train d'armer
     const intercept = def.state === 'attack' && def.attack && def.attack.t < def.attack.s * 0.85;
     const counter = a.counter || intercept;
@@ -565,9 +560,28 @@ export class Game {
       return;
     }
     if (checked) {
-      // le tibia adverse fait mal
+      // le tibia adverse fait mal ; à force, le tibia de l'attaquant peut casser
       att.hp.legs = Math.max(0, att.hp.legs - 2.5);
       if (def.isPlayer || att.isPlayer) flash(def, 'CHECK !', 'small');
+      const shin = 'RightLeg'; // les coups de pied partent de la jambe arrière
+      att.limbs[shin] -= m.damage * (0.45 + 0.5 * chargeK) / def.attr.defense * (0.8 + Math.random() * 0.4);
+      if (att.limbs[shin] <= 0) {
+        this.limbBreak(def, att, shin);
+        return;
+      }
+    } else if (blocked && m.kind === 'kick') {
+      // un coup de pied bloqué avec le bras : le bras encaisse, il peut finir par casser
+      const lp = def.root.worldToLocal(_v.copy(point));
+      const arm = lp.x >= 0 ? 'LeftArm' : 'RightArm';
+      def.limbs[arm] -= m.damage * (0.4 + 0.6 * chargeK) * (a.special ? 1.5 : 1) / def.attr.defense * (0.8 + Math.random() * 0.4);
+      if (def.limbs[arm] <= 0) {
+        this.limbBreak(att, def, arm);
+        return;
+      }
+      if (def.limbs[arm] < 35 && !def.limbWarned) {
+        def.limbWarned = true;
+        flash(def, 'BRAS TOUCHÉ', 'small');
+      }
     }
     // le menton : résistance aux coups à la tête
     if (zone === 'head') dmg /= def.attr.chin;
@@ -603,7 +617,7 @@ export class Game {
       const interrupt = m.interrupts === 'all' || (def.state === 'attack' && def.attack && def.attack.t < def.attack.s);
       // une attaque spéciale lancée ne s'arrête pas sur un petit coup (élan)
       const armored = def.state === 'attack' && def.attack?.m.special && def.attack.t < def.attack.s + def.attack.a && dmg < 14;
-      if ((interrupt || def.state !== 'attack') && !armored) def.interruptForHit(0.16 + dmg * 0.014);
+      if ((interrupt || defCharging || def.state !== 'attack') && !armored) def.interruptForHit(0.16 + dmg * 0.014);
     }
 
     // --- marques et sang
@@ -615,9 +629,10 @@ export class Game {
     // les coudes ouvrent plus facilement l'arcade
     if (!blocked) def.damageMap.onHit(zone, m.cut ? dmg * 1.6 : dmg, side, height, this.violence);
     const cuts = def.damageMap.cuts.length;
-    const bloodFactor = blocked ? 0 : zone === 'head' ? (0.25 + cuts * 0.5 + def.damageMap.headDamage / 120) : 0.12;
+    const bloodFactor = blocked || checked ? 0 : zone === 'head' ? (0.25 + cuts * 0.5 + def.damageMap.headDamage / 120) : 0.12;
     const fxDir = _v2.copy(_dir).multiplyScalar(0.6).add(new THREE.Vector3(0, 0.4, 0));
-    this.fx.impact(point, fxDir, power, bloodFactor);
+    if (blocked) this.fx.blocked(point, fxDir);
+    else this.fx.impact(point, fxDir, power, bloodFactor);
 
     // --- son, caméra, temps
     if (blocked) this.audio.block();
@@ -630,6 +645,7 @@ export class Game {
       this.slowmoScale = 0.3;
       this.audio.roar(0.7);
     }
+    if (blocked && !checked) flash(def, 'BLOQUÉ', 'small');
     if (!blocked && a.counter && (att.isPlayer || def.isPlayer)) flash(att, 'CONTRE !');
     else if (!blocked && charged && (att.isPlayer || def.isPlayer)) flash(att, 'COUP CHARGÉ');
 
@@ -655,7 +671,7 @@ export class Game {
       kdPart = 'thighL';
       def.hp.legs = 25;
     }
-    // l'arbitre arrête le combat : trop de coups sans répondre
+    // arrêt du combat : trop de coups sans répondre
     const tko = def.unanswered >= 18 || (def.unanswered >= 10 && def.state === 'stunned' && hpHead < 40);
     if (tko) {
       this.finish(att, def, 'TKO');
@@ -700,13 +716,27 @@ export class Game {
     this.downFighter = def;
     this.phase = 'knockdown';
     this.phaseTime = 0;
-    this.referee.refAction = 'separate';
     this.slowmo = 0.8;
     this.slowmoScale = 0.3;
     this.cam.shake = 0.25;
     this.excitement = 1;
     this.audio.roar(1.2);
     this.hud.announce('KNOCKDOWN !', 1.5);
+  }
+
+  /** Membre cassé : arrêt immédiat du combat (TKO). */
+  limbBreak(winner, loser, limb) {
+    loser.breakLimb(limb);
+    loser.attack = null;
+    const arm = limb.endsWith('Arm');
+    this.audio.crack?.();
+    this.audio.impact(1.2, 'body');
+    this.audio.roar(1.2);
+    this.hitstop = 0.12;
+    this.cam.shake = 0.3;
+    this.slowmo = 1.0;
+    this.slowmoScale = 0.25;
+    this.finish(winner, loser, arm ? 'TKO (bras cassé)' : 'TKO (jambe cassée)');
   }
 
   /** Attaque spéciale déclenchée : annonce et ralenti. */
@@ -718,7 +748,7 @@ export class Game {
 
   /** Empêche les combattants de se traverser et de sortir de la cage. */
   separate() {
-    const fs = [this.player, this.enemy, this.referee];
+    const fs = [this.player, this.enemy];
     for (let i = 0; i < fs.length; i++) {
       for (let j = i + 1; j < fs.length; j++) {
         const a = fs[i];
@@ -728,7 +758,7 @@ export class Game {
         const dz = b.root.position.z - a.root.position.z;
         const d = Math.hypot(dx, dz);
         // 0,6 m : distance de clinch (coudes, genoux)
-        const min = a.isReferee || b.isReferee ? 0.7 : 0.6;
+        const min = 0.6;
         if (d < min && d > 1e-4) {
           const push = (min - d) / 2;
           a.root.position.x -= (dx / d) * push;
@@ -753,47 +783,6 @@ export class Game {
         }
       }
     }
-  }
-
-  updateReferee() {
-    const R = this.referee;
-    const P = this.player;
-    const E = this.enemy;
-    const mid = _v.addVectors(P.root.position, E.root.position).multiplyScalar(0.5);
-    let target;
-    if (this.phase === 'knockdown' && this.downFighter) {
-      // se place entre les deux
-      const down = this.downFighter;
-      target = _v2.lerpVectors(down.root.position, down.opponent.root.position, 0.45);
-      if (down.ragdoll.active) down.ragdoll.pelvisPosition(_dir).setY(0);
-      R.lookTarget.copy(down.ragdoll.active ? _dir : down.root.position);
-    } else if (this.phase === 'stoppage' && this.result) {
-      const L = this.result.loser;
-      target = _v2.copy(L.root.position);
-      if (L.ragdoll.active) L.ragdoll.pelvisPosition(target).setY(0);
-      _dir.subVectors(this.result.winner.root.position, target).setY(0).normalize();
-      target.addScaledVector(_dir, 0.8);
-      R.lookTarget.copy(this.result.winner.root.position);
-    } else {
-      // à distance, du côté opposé à la caméra
-      const ax = _dir.subVectors(E.root.position, P.root.position).setY(0).normalize();
-      const L = new THREE.Vector3(ax.z, 0, -ax.x);
-      target = _v2.copy(mid).addScaledVector(L, 2.3);
-      R.lookTarget.copy(mid);
-    }
-    // limite dans la cage
-    const r = Math.hypot(target.x, target.z);
-    if (r > CAGE_APOTHEM - 0.6) target.multiplyScalar((CAGE_APOTHEM - 0.6) / r);
-    const dx = target.x - R.root.position.x;
-    const dz = target.z - R.root.position.z;
-    const d = Math.hypot(dx, dz);
-    // conversion en entrée locale (le référentiel suit lookTarget)
-    const yaw = R.yaw;
-    const fwd = Math.sin(yaw) * dx + Math.cos(yaw) * dz;
-    const left = Math.cos(yaw) * dx - Math.sin(yaw) * dz;
-    const k = d > 0.25 ? 1 / Math.max(d, 0.6) : 0;
-    R.input.fwd = clamp(fwd * k, -1, 1);
-    R.input.side = clamp(left * k, -1, 1);
   }
 
   // ------------------------------------------------------------------ caméra
@@ -973,7 +962,7 @@ export class Game {
         m.dispose();
       }
     });
-    for (const f of [this.player, this.enemy, this.referee]) f.damageMap.texture.dispose();
+    for (const f of [this.player, this.enemy]) f.damageMap.texture.dispose();
     this.scene.environment?.dispose?.();
   }
 

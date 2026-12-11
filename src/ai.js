@@ -16,6 +16,10 @@ const LEVELS = {
     reaction: 0.3, block: 0.45, dodge: 0.12, parry: 0.05, counter: 0.35, aggression: 0.42, comboMax: 3,
     think: [0.6, 1.2], rangeErr: 0.12, kickRate: 0.35, charge: 0.12, special: 0.5, feint: 0.05,
   },
+  confirmed: {
+    reaction: 0.24, block: 0.52, dodge: 0.16, parry: 0.1, counter: 0.48, aggression: 0.46, comboMax: 3,
+    think: [0.5, 1.05], rangeErr: 0.09, kickRate: 0.38, charge: 0.16, special: 0.65, feint: 0.08,
+  },
   hard: {
     reaction: 0.18, block: 0.58, dodge: 0.2, parry: 0.15, counter: 0.6, aggression: 0.5, comboMax: 4,
     think: [0.4, 0.9], rangeErr: 0.06, kickRate: 0.4, charge: 0.2, special: 0.8, feint: 0.1,
@@ -92,7 +96,7 @@ export class AIController {
     if (!m) return;
     if (!m.special && Math.random() < this.lv.charge && (m.kind !== 'punch' || id !== 'jab')) {
       f.holdIds.add(id);
-      this.chargeTimer = 0.15 + Math.random() * 0.4;
+      this.chargeTimer = 0.06 + Math.random() * 0.26;
       this.chargeId = id;
     }
     f.requestAttack(id);

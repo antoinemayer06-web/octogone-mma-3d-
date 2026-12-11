@@ -1,7 +1,7 @@
 # IRONCAGE FC — Combat MMA 3D dans le navigateur
 
 Jeu de MMA en 3D (combat debout) : vous contre l'ordinateur, dans un octogone, 3 rounds de 2 minutes.
-Victoire par KO, TKO (arrêt de l'arbitre) ou décision des juges.
+Victoire par KO, TKO (arrêt du combat, membre cassé) ou décision des juges.
 
 ## Jouer
 - GitHub Pages : https://antoinemayer06-web.github.io/octogone-mma-3d-/
@@ -10,18 +10,21 @@ Victoire par KO, TKO (arrêt de l'arbitre) ou décision des juges.
 Fonctionne sur ordinateur (clavier) **et sur téléphone/tablette** (commandes tactiles, en mode paysage).
 C'est une **PWA** : sur téléphone, « Ajouter à l'écran d'accueil » installe le jeu comme une application, jouable hors connexion.
 
-## Les combattants
-| Combattant | Niveau | Style | Attaque spéciale (touche P) |
-|---|---|---|---|
-| Diego « El Toro » Varela | Débutant | Bagarreur | Haymaker |
-| Malik « Iron Hands » Okoro | Intermédiaire | Boxeur | Rafale (4 coups) |
-| **Leo « Il Martello » Marchetti** (personnage principal) | Pro | Striker complet | Superman punch |
-| Kane « Hurricane » Rivers | Pro | Muay-thaï (coudes, genoux) | Genou volant |
-| Sven « Le Viking » Lund | Légende | Kickboxeur | Coup de pied retourné |
+## Carrière : votre combattant et 5 niveaux
+Vous incarnez **un combattant débutant** (« le Rookie », nom modifiable). Il affronte 5 adversaires, un par niveau :
 
-« Combat rapide » → on choisit **son combattant** et **l'adversaire**. Le niveau de l'adversaire fixe la difficulté de l'IA
-(débutant = facile … légende = très difficile). Chaque combattant a ses 6 frappes, ses statistiques
-(puissance, vitesse, défense, menton, cardio) et son attaque spéciale.
+| Niveau | Adversaire | Style | Attaque spéciale |
+|---|---|---|---|
+| 1 · Débutant | Diego « El Toro » Varela | Bagarreur | Haymaker |
+| 2 · Intermédiaire | Malik « Iron Hands » Okoro | Boxeur | Rafale (4 coups) |
+| 3 · Confirmé | Kane « Hurricane » Rivers | Muay-thaï (coudes, genoux) | Genou volant |
+| 4 · Pro | Leo « Il Martello » Marchetti | Striker complet | Superman punch |
+| 5 · Légende | Sven « Le Viking » Lund | Kickboxeur | Coup de pied retourné |
+
+- Battre un adversaire débloque le niveau suivant.
+- Chaque combat rapporte des points (victoire : 2 + niveau ; défaite : 1). Un point = une amélioration
+  (puissance, vitesse, défense, menton ou cardio). Le corps du Rookie se muscle avec les améliorations (3 stades).
+- La carrière est enregistrée dans le navigateur.
 
 ## Contrôles (clavier)
 | Touche | Action |
@@ -30,7 +33,7 @@ C'est une **PWA** : sur téléphone, « Ajouter à l'écran d'accueil » install
 | Q / ← | Reculer |
 | Z / ↑ et S / ↓ | Tourner (légèrement) autour de l'adversaire |
 | J K U I L O | Les 6 frappes du combattant (liste affichée en bas à gauche) |
-| **Maintenir** une frappe | Coup chargé : jusqu'à +85 % de puissance, coûte de l'énergie |
+| **Maintenir** une frappe | Coup chargé (0,3 s max) : plus on maintient, plus il fait mal (jusqu'à +60 %), mais pendant la charge on encaisse plus fort |
 | P | Attaque spéciale, quand la jauge SPÉCIAL (sous l'énergie) est pleine |
 | Espace (maintenir) | Garde. Lever la garde juste avant l'impact = **parade** |
 | Shift (+ direction) | Esquive sur le côté / en arrière ; juste après : **contre** (+30 %) |
@@ -44,13 +47,19 @@ Plus l'énergie est haute, plus on enchaîne vite : cliquer rapidement fait des 
 - **Boutons à droite** : les 6 frappes du combattant (maintenir = coup chargé), **SPÉCIAL** (s'allume quand la jauge est pleine),
   **GARDE** (maintenir), **ESQUIVE** (avec le joystick = côté / arrière), **II** = pause.
 
-## Crédits des personnages
-- Les 5 combattants : modèles 3D fournis par l'auteur du jeu ; squelette et poids de peau ajoutés automatiquement (`tools/autorig.mjs`).
-- Arbitre : `Xbot.glb` (dépôt three.js).
+## Membres cassés
+- Bloquer des coups de pied avec le bras abîme le bras : à force, **bras cassé** (arrêt du combat).
+- Un low kick « checké » (bloqué avec le tibia) abîme le tibia de celui qui frappe : à force, **jambe cassée**.
 
-Régénérer les squelettes (après modification de `tools/rigs/leo.json`) :
+## Crédits des personnages
+- Tous les personnages sont générés par programme (`tools/humans/build.py`) à partir des données libres
+  **MakeHuman** (licence CC0 : corps, morphologies, squelette, poids de peau). Peau, cheveux ras, barbe, yeux et short sont peints par l'outil.
+- Recettes des personnages (morphologie, teint, cheveux, short…) : `tools/humans/fighters.json`.
+
+Régénérer les personnages (Python 3 + numpy + Pillow, Node pour l'occlusion ambiante) :
 ```
-node tools/autorig.mjs tools/sources/leo.glb public/models/fighters/leo.glb tools/rigs/leo.json x --variants tools/sources/kane.glb:public/models/fighters/kane.glb,tools/sources/sven.glb:public/models/fighters/sven.glb,tools/sources/malik.glb:public/models/fighters/malik.glb,tools/sources/diego.glb:public/models/fighters/diego.glb
+python3 tools/humans/build.py            # tous
+python3 tools/humans/build.py leo sven   # quelques-uns
 ```
 
 ## Menu
@@ -59,7 +68,7 @@ node tools/autorig.mjs tools/sources/leo.glb public/models/fighters/leo.glb tool
 
 ## Technique
 - Three.js + Vite + cannon-es (ragdolls), JavaScript.
-- Personnages animés **entièrement en procédural** (os + IK à deux os) : aucune animation pré-enregistrée. Chutes en deux temps (les jambes lâchent, puis ragdoll physique).
+- Personnages animés **entièrement en procédural** (os + IK à deux os, os de cassure au milieu de l'avant-bras et du tibia) : aucune animation pré-enregistrée. Chutes en deux temps (les jambes lâchent, puis ragdoll physique).
 - Sons générés avec la Web Audio API.
 - Déploiement automatique sur GitHub Pages à chaque push sur `main` (`.github/workflows/deploy.yml`) et sur Vercel si le dépôt y est importé.
 - PWA via `vite-plugin-pwa` (manifest + service worker ; chaque combattant est mis en cache au premier chargement).

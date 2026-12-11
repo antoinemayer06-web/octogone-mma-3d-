@@ -88,3 +88,15 @@ Chaque fois qu'un point était ambigu, l'option la plus simple a été retenue.
 - **Déplacements** : plus lents et plus lourds (inertie), pas de côté beaucoup plus légers ; esquives gauche / droite / arrière conservées.
 - **Portraits** de l'écran de sélection : rendus par le jeu lui-même (`public/portraits`).
 - **Cache hors ligne** : les combattants sont mis en cache au premier chargement (et non tous au démarrage) pour ne pas télécharger 11 Mo d'un coup sur téléphone.
+
+## V4 — nouveaux personnages, carrière, coups chargés courts, plus d'arbitre
+- **Personnages refaits** : les modèles fournis (jugés trop grossiers) sont remplacés par des personnages générés par un outil maison (`tools/humans/build.py`) à partir des données **MakeHuman (CC0)** : anatomie propre, vrai squelette Mixamo et poids de peau, yeux séparés, peau peinte (teint, rougeurs, lèvres, cheveux ras, barbe, sourcils, relief musculaire, occlusion ambiante), short séparé. Choix le plus simple : tout est généré sans logiciel externe ni licence restrictive. Les anciens fichiers source et l'outil `autorig` sont supprimés (ils restent dans l'historique git).
+- Les données MakeHuman sont copiées dans `tools/humans/mh` en ne gardant que les morphologies utilisées (taille du dépôt).
+- **Os de cassure** : un os au milieu de chaque avant-bras et de chaque tibia permet de plier le membre au milieu (bras / jambe cassé). Le reste du jeu (IK, ragdoll) ignore ces os.
+- **Membres cassés** (choix le plus simple) : bloquer des coups de pied abîme le bras qui reçoit le coup ; un low kick checké abîme le tibia (jambe arrière) de celui qui frappe. Quand la solidité tombe à zéro : membre plié, craquement, arrêt du combat « TKO (bras cassé) » ou « TKO (jambe cassée) ». « BRAS TOUCHÉ » s'affiche quand le bras est très abîmé. Il faut en général une dizaine à une vingtaine de coups bloqués : c'est rare.
+- **Coup chargé** : charge maximale 0,3 s (au lieu de 0,65 s), jusqu'à +60 % de puissance selon la durée d'appui. Pendant la charge, on encaisse 25 % de plus et un coup reçu interrompt toujours la charge.
+- **Arbitre supprimé** (il provoquait des bugs). Les arrêts de combat restent identiques, sans personnage. Xbot ne sert plus que de modèle de secours, chargé seulement si un fichier manque.
+- **Coup bloqué** : petit bruit sourd, texte « BLOQUÉ » sur le côté (petit), aucune giclée de sang ni marque, juste une petite bouffée de sueur sur la garde.
+- **Menu carrière** : le joueur incarne toujours « le Rookie » (nom modifiable). 5 adversaires = 5 niveaux (Diego 1, Malik 2, Kane 3 « Confirmé », Leo 4 « Pro », Sven 5 « Légende ») débloqués un par un. Un nouveau niveau d'IA « confirmé » a été ajouté entre normal et difficile.
+- **Progression** : points par combat (victoire 2 + niveau, défaite 1), 1 point = +0,04 dans une statistique (départ 0,88, maximum 10 améliorations par statistique, soit 1,28). Corps en 3 stades selon le nombre d'améliorations (0–6, 7–15, 16+). Sauvegarde dans le navigateur (`ironcage-career-v1`).
+- Tous les personnages gardent la taille de 1,80 m en jeu (les distances de frappe sont réglées pour cette taille).

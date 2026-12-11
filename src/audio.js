@@ -128,6 +128,27 @@ export class Audio {
     o.stop(t + 0.25);
   }
 
+  /** Craquement sec (membre cassé). */
+  crack() {
+    if (!this.ctx) return;
+    const c = this.ctx;
+    const t = this.t;
+    for (let i = 0; i < 3; i++) {
+      const n = this.noiseSource();
+      const hp = c.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 1800 + i * 600;
+      const g = c.createGain();
+      const t0 = t + i * 0.025;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.setValueAtTime(0.7 - i * 0.15, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05);
+      n.connect(hp).connect(g).connect(this.master);
+      n.start(t);
+      n.stop(t0 + 0.08);
+    }
+  }
+
   block() {
     if (!this.ctx) return;
     const c = this.ctx;

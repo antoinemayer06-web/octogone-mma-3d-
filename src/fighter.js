@@ -54,7 +54,6 @@ export class Fighter {
   constructor(game, template, opts) {
     this.game = game;
     this.name = opts.name;
-    this.isReferee = !!opts.referee;
     this.isPlayer = !!opts.isPlayer;
     // profil du combattant (roster) : stats, frappes, attaque spéciale
     this.profile = opts.profile || null;
@@ -80,9 +79,7 @@ export class Fighter {
     // Matériaux : couleurs par région (modèle sans texture) ou textures d'origine
     // + texture de dégâts peinte par-dessus
     this.damageMap = new DamageMap();
-    const colors = this.isReferee
-      ? [opts.skin, 0x111114, 0x2b3a55, 0x111114]
-      : [opts.skin, opts.shorts, opts.skin, opts.skin];
+    const colors = [opts.skin, opts.shorts, opts.skin, opts.skin];
     const textured = !!template.userData.textured;
     const flags = template.userData.flags || {};
     this.materials = [];
@@ -90,8 +87,9 @@ export class Fighter {
     this.model.traverse((o) => {
       if (!o.isSkinnedMesh) return;
       const conv = (m) => {
+        if (!cache.has(m) && m.name === 'eyes') cache.set(m, m.clone()); // yeux : pas de marques de coups
         if (!cache.has(m)) {
-          const nm = createFighterMaterial(colors, this.damageMap.texture, textured ? m : null, !this.isReferee && flags.recolor !== false);
+          const nm = createFighterMaterial(colors, this.damageMap.texture, textured ? m : null, flags.recolor !== false);
           cache.set(m, nm);
           this.materials.push(nm);
         }
@@ -127,9 +125,9 @@ export class Fighter {
     }
 
     // Doigts repliés (poing) : rotation autour de l'axe doigt x paume (paume vers le bas en pose en T)
-    this.curlFingers(this.isReferee ? 0.35 : 1.25);
+    this.curlFingers(1.25);
 
-    if (!this.isReferee && !flags.gloves) this.addGloves(opts.gloves ?? 0x161616, opts.shorts);
+    if (!flags.gloves) this.addGloves(opts.gloves ?? 0x161616, opts.shorts);
 
     this.root.updateMatrixWorld(true);
     this.armL = makeChain(B.LeftArm, B.LeftForeArm, B.LeftHand, V(0, 0, 1));
@@ -150,12 +148,6 @@ export class Fighter {
       { stance: STANCE_L, yaw: -0.2, planted: new THREE.Vector3(), pos: new THREE.Vector3(), stepping: false, from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 0.18, chain: this.legL, bone: B.LeftFoot, side: 1 },
       { stance: STANCE_R, yaw: -0.75, planted: new THREE.Vector3(), pos: new THREE.Vector3(), stepping: false, from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 0.18, chain: this.legR, bone: B.RightFoot, side: -1 },
     ];
-    if (this.isReferee) {
-      this.feet[0].stance = V(0.12, 0, 0.0);
-      this.feet[1].stance = V(-0.12, 0, 0.0);
-      this.feet[0].yaw = 0.15;
-      this.feet[1].yaw = -0.15;
-    }
 
     // paramètres de pose lissés
     this.p = {
@@ -240,6 +232,10 @@ export class Fighter {
 
   resetFight() {
     this.hp = { head: 100, body: 100, legs: 100 };
+    // solidité des membres : bras (garde contre les coups de pied), tibias (low kicks checkés)
+    this.limbs = { LeftArm: 100, RightArm: 100, LeftLeg: 100, RightLeg: 100 };
+    this.broken = null;
+    if (this.breakState) for (const b of Object.values(this.breakState)) { b.angle = 0; b.target = 0; b.bone.quaternion.identity(); }
     this.stamina = 100;
     this.maxStamina = 100;
     this.daze = 0;
@@ -325,7 +321,7 @@ export class Fighter {
    * dans un tampon et exécutée dès que possible : aucune touche n'est perdue.
    */
   requestAttack(id) {
-    if (this.isReferee || !id) return;
+    if (!id) return;
     if (this.state === 'idle') {
       this.buffer.length = 0;
       this.startAttack(id);
@@ -404,15 +400,15 @@ export class Fighter {
   /** Puissance finale (charge comprise). */
   attackPower() {
     const a = this.attack;
-    return a.power * (1 + 0.85 * clamp(a.charge / Fighter.MAX_CHARGE, 0, 1));
+    return a.power * (1 + 0.6 * clamp(a.charge / Fighter.MAX_CHARGE, 0, 1));
   }
 
   static get MAX_CHARGE() {
-    return 0.65;
+    // charge courte : on maintient un peu plus longtemps pour frapper plus fort (jusqu'à +60 %)
+    return 0.3;
   }
 
   requestDodge(dir) {
-    if (this.isReferee) return;
     if (this.state !== 'idle' || this.dodgeCooldown > 0) {
       // mémorisée brièvement (fin de coup, fin de récupération)
       this.dodgeBuffer = { dir, t: this.game.time };
@@ -478,7 +474,7 @@ export class Fighter {
     this.material.userData.uniforms.flash.value = this.flash;
     this.material.userData.uniforms.sweat.value = this.sweat;
 
-    if (!this.isReferee) this.updateVitals(dt);
+    this.updateVitals(dt);
     // moment où la garde est montée (pour la parade)
     if (this.input.block && !this._blockHeld) this.blockPressTime = this.game.time;
     this._blockHeld = this.input.block;
@@ -508,7 +504,7 @@ export class Fighter {
           a.t = ext0;
           a.charge += dt;
           a.charging = true;
-          this.stamina -= (16 / this.attr.cardio) * dt;
+          this.stamina -= (26 / this.attr.cardio) * dt;
         }
         const end = a.s + a.a + a.r;
         // rafale (attaque spéciale) : coups suivants enchaînés automatiquement
@@ -572,7 +568,40 @@ export class Fighter {
     } else {
       this.pose(dt);
     }
+    this.applyBreaks(dt);
     this.damageMap.update();
+  }
+
+  /**
+   * Membre cassé : l'os intermédiaire (milieu de l'avant-bras ou du tibia) se plie.
+   * limb = 'LeftArm' | 'RightArm' | 'LeftLeg' | 'RightLeg'
+   */
+  breakLimb(limb) {
+    this.broken = limb;
+    const name = limb.endsWith('Arm') ? limb.replace('Arm', 'ForeArmBreak') : limb + 'Break';
+    const st = this.breakState?.[name];
+    if (st) st.target = limb.endsWith('Arm') ? 1.0 : 0.75;
+  }
+
+  applyBreaks(dt) {
+    if (!this.breakState) {
+      // os de cassure présents dans les modèles générés (tools/humans)
+      this.breakState = {};
+      for (const n of ['LeftForeArmBreak', 'RightForeArmBreak', 'LeftLegBreak', 'RightLegBreak']) {
+        const bone = this.bones[n];
+        const child = bone?.children.find((c) => c.isBone);
+        if (!child) continue;
+        const d = child.position.clone().normalize();
+        const ref = Math.abs(d.z) < 0.8 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+        const axis = new THREE.Vector3().crossVectors(d, ref).normalize();
+        this.breakState[n] = { bone, axis, angle: 0, target: 0 };
+      }
+    }
+    for (const b of Object.values(this.breakState)) {
+      if (b.target === 0 && b.angle === 0) continue;
+      b.angle += (b.target - b.angle) * Math.min(1, dt * 14);
+      b.bone.quaternion.setFromAxisAngle(b.axis, b.angle);
+    }
   }
 
   updateVitals(dt) {
@@ -627,11 +656,7 @@ export class Fighter {
     }
     // déplacements réalistes : pas de course dans la cage, pas chassés courts
     let speed = (f > 0.1 ? 1.35 : 1.15) * this.legFactor() * (0.75 + 0.25 * this.staminaFactor());
-    let sideK = 0.55; // déplacement latéral plus léger
-    if (this.isReferee) {
-      speed = 2.2;
-      sideK = 1;
-    }
+    const sideK = 0.55; // déplacement latéral plus léger
     let mult = 1;
     switch (this.state) {
       case 'attack': mult = 0.2; break;
@@ -781,18 +806,17 @@ export class Fighter {
     const B = this.bones;
     const P = this.p;
     const st = this.state;
-    const ref = this.isReferee;
-    const fatigue = ref ? 0 : 1 - clamp(this.stamina / 35, 0, 1);
+    const fatigue = 1 - clamp(this.stamina / 35, 0, 1);
 
     // --- cibles de base
-    let crouch = ref ? 0.0 : 0.09;
-    let hipsYaw = ref ? 0 : -0.42;
-    let spineYaw = ref ? 0 : 0.12;
-    let leanX = ref ? 0.02 : 0.08 + fatigue * 0.1;
+    let crouch = 0.09;
+    let hipsYaw = -0.42;
+    let spineYaw = 0.12;
+    let leanX = 0.08 + fatigue * 0.1;
     let leanZ = 0;
     let shiftX = 0;
     let shiftZ = 0;
-    let headPitch = ref ? 0.05 : 0.12;
+    let headPitch = 0.12;
     let headYaw = 0;
     let headRoll = 0;
     let raiseL = 0;
@@ -810,9 +834,9 @@ export class Fighter {
     let exactR = false;
 
     // respiration / rebond
-    const bounce = ref ? 0 : Math.sin(this.t * Math.PI * 2 * 1.5) * (0.01 + fatigue * 0.012);
+    const bounce = Math.sin(this.t * Math.PI * 2 * 1.5) * (0.01 + fatigue * 0.012);
     crouch += bounce;
-    if (!ref) {
+    {
       handL.y -= fatigue * 0.12;
       handR.y -= fatigue * 0.1;
       const sw = Math.sin(this.t * 1.1) * 0.04;
@@ -821,25 +845,7 @@ export class Fighter {
       hipsYaw += Math.sin(this.t * 0.9) * 0.04;
     }
 
-    if (ref) {
-      handL.set(0.24, 0.95, 0.02);
-      handR.set(-0.24, 0.95, 0.02);
-      poleL.set(0.2, 0, -1);
-      poleR.set(-0.2, 0, -1);
-      if (this.refAction === 'stop') {
-        // l'arbitre arrête le combat : bras croisés au-dessus de la tête
-        const w = Math.sin(this.t * 8) * 0.12;
-        handL.set(0.1 + w, 1.95, 0.25);
-        handR.set(-0.1 - w, 1.95, 0.25);
-        poleL.set(1, 0, 0);
-        poleR.set(-1, 0, 0);
-      } else if (this.refAction === 'separate') {
-        handL.set(0.25, 1.35, 0.45);
-        handR.set(-0.25, 1.35, 0.45);
-      } else if (this.refAction === 'raise') {
-        handR.set(-0.45, 1.6, 0.25);
-      }
-    } else if (st === 'idle' || st === 'hit' || st === 'stunned') {
+    if (st === 'idle' || st === 'hit' || st === 'stunned') {
       if (this.blockAmt > 0.01) {
         handL.lerp(this.BLOCK_L, this.blockAmt);
         handR.lerp(this.BLOCK_R, this.blockAmt);
@@ -1029,7 +1035,9 @@ export class Fighter {
       f.bone.updateMatrixWorld(true);
     }
 
-    // bras
+    // bras (un bras cassé pend le long du corps)
+    if (this.broken === 'LeftArm' && !worldHandL) P.handL.lerp(_v3.set(0.26, 0.85, 0.1), Math.min(1, dt * 6));
+    if (this.broken === 'RightArm' && !worldHandR) P.handR.lerp(_v3.set(-0.26, 0.85, 0.1), Math.min(1, dt * 6));
     const tL = worldHandL ? _v1.copy(P.handL) : this.root.localToWorld(_v1.copy(P.handL));
     solveTwoBone(this.armL, tL, _v2.copy(P.poleL).applyQuaternion(rootQ).normalize(), rootQ);
     const tR = worldHandR ? _v1.copy(P.handR) : this.root.localToWorld(_v1.copy(P.handR));

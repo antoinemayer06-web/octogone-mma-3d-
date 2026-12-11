@@ -6,6 +6,8 @@ import { HUD, renderEndScreen } from './hud.js';
 import { Audio } from './audio.js';
 import { SLOT_KEYS, SPECIAL_KEY } from './moves.js';
 import { initSelect, selectedPair } from './select.js';
+import { recordResult } from './career.js';
+import { LEVELS } from './roster.js';
 import { prepareTemplate } from './rig.js';
 import { initTouch, isTouchDevice } from './touch.js';
 
@@ -117,6 +119,13 @@ $('btn-pause-controls').onclick = () => $('controls').classList.remove('hidden')
 $('btn-quit').onclick = () => toMenu();
 $('btn-rematch').onclick = () => startFight();
 $('btn-menu').onclick = () => toMenu();
+$('btn-career').onclick = () => {
+  toMenu();
+  $('menu').classList.add('hidden');
+  $('select').classList.remove('hidden');
+  menuSelect.open();
+  showMenuPair();
+};
 
 // ------------------------------------------------------------------ tactile
 const touchMode = isTouchDevice();
@@ -188,9 +197,19 @@ function createGame() {
   renderer.shadowMap.enabled = true;
   renderer.setPixelRatio(settings.quality === 'high' ? Math.min(devicePixelRatio, 1.5) : Math.min(devicePixelRatio, 1) * 0.85);
   game = new Game({
-    renderer, templates, settings: { ...settings }, audio, hud,
+    renderer, templates, settings: { ...settings }, profiles: selectedPair(), audio, hud,
     onEnd: (report) => {
       renderEndScreen(report);
+      // carrière : points gagnés, niveau suivant débloqué
+      const el = $('end-career');
+      el.textContent = '';
+      if (!params.has('demo')) {
+        const won = report.result.winner === report.player;
+        const r = recordResult(report.enemy.profile, won);
+        el.textContent = `+${r.pts} point${r.pts > 1 ? 's' : ''} à dépenser dans « Carrière »` +
+          (r.unlockedNew ? ` — NOUVEL ADVERSAIRE DÉBLOQUÉ : ${r.unlockedNew.name} (${LEVEL_LABEL[r.unlockedNew.level]})` : '');
+        refreshMatchup();
+      }
     },
   });
   builtQuality = settings.quality;
@@ -238,27 +257,32 @@ function showMenuPair() {
 
 // ------------------------------------------------------------------ modèles 3D
 // Un modèle par combattant (public/models/fighters/<fichier>), chargé à la demande
-// puis gardé en mémoire. Xbot.glb sert pour l'arbitre (et de secours).
+// puis gardé en mémoire. Xbot.glb ne sert que de secours si un modèle manque.
 const modelErrors = [];
 const loader = new GLTFLoader();
 const modelCache = new Map();
 let xbot = null;
-const LEVEL_LABEL = { debutant: 'Débutant', intermediaire: 'Intermédiaire', pro: 'Pro', legende: 'Légende' };
+function loadXbot() {
+  xbot ||= loader.loadAsync(`${import.meta.env.BASE_URL}models/Xbot.glb`).then((g) => prepareTemplate(g.scene, 'Xbot'));
+  return xbot;
+}
+const LEVEL_LABEL = Object.fromEntries(Object.entries(LEVELS).map(([k, v]) => [k, `Niv. ${v.rank} · ${v.label}`]));
 
 function loadModel(profile, onProgress) {
-  if (!modelCache.has(profile.id)) {
+  const key = profile.model;
+  if (!modelCache.has(key)) {
     const url = `${import.meta.env.BASE_URL}models/fighters/${profile.model}`;
-    modelCache.set(profile.id, loader.loadAsync(url, onProgress).then(
+    modelCache.set(key, loader.loadAsync(url, onProgress).then(
       (g) => prepareTemplate(g.scene, profile.model),
       (e) => {
         console.warn(`Modèle ${profile.model} non chargé :`, e.message);
         modelErrors.push(`${profile.model} : ${e.message}`);
-        modelCache.delete(profile.id);
-        return xbot;
+        modelCache.delete(key);
+        return loadXbot();
       },
     ));
   }
-  return modelCache.get(profile.id);
+  return modelCache.get(key);
 }
 
 async function loadPair(player, enemy, showLoading) {
@@ -275,7 +299,7 @@ async function loadPair(player, enemy, showLoading) {
     $('loadfill').style.width = `${10 + v * 90}%`;
   };
   const [red, blue] = await Promise.all([loadModel(player, onProg(player.id)), loadModel(enemy, onProg(enemy.id))]);
-  templates = { red, blue, referee: xbot };
+  templates = { red, blue };
   if (showLoading) $('loading').classList.add('hidden');
 }
 
@@ -291,9 +315,6 @@ async function boot() {
   $('app').appendChild(renderer.domElement);
 
   $('loadtext').textContent = 'Chargement des combattants…';
-  xbot = prepareTemplate((await loader.loadAsync(`${import.meta.env.BASE_URL}models/Xbot.glb`, (e) => {
-    if (e.total) $('loadfill').style.width = `${(e.loaded / e.total) * 40}%`;
-  })).scene, 'Xbot');
   {
     const { player, enemy } = selectedPair();
     await loadPair(player, enemy, false);

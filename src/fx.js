@@ -123,6 +123,16 @@ export class FX {
     }
   }
 
+  /** Coup bloqué : petite bouffée de sueur sur la garde, jamais de sang. */
+  blocked(point, dir) {
+    const tmp = new THREE.Vector3();
+    for (let i = 0; i < 6; i++) {
+      tmp.copy(dir).multiplyScalar(-0.4 + Math.random() * 0.4)
+        .add(new THREE.Vector3((Math.random() - 0.5) * 1.4, Math.random() * 0.9, (Math.random() - 0.5) * 1.4));
+      this.spawn(0, point, tmp, 0.008 + Math.random() * 0.008, 0.3 + Math.random() * 0.25);
+    }
+  }
+
   /** Gouttes qui tombent d'une coupure. */
   drip(point, violence) {
     if (violence === 'off') return;

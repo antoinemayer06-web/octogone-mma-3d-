@@ -1,0 +1,429 @@
+{
+ "leo": {
+  "macro": {
+   "muscle": 0.92,
+   "weight": 0.38,
+   "height": 0.58,
+   "proportions": 0.9,
+   "race": {
+    "caucasian": 1.0
+   }
+  },
+  "targets": {
+   "torso/torso-muscle-pectoral-incr": 0.4,
+   "torso/torso-muscle-dorsi-incr": 0.4,
+   "stomach/stomach-tone-incr": 0.6,
+   "arms/{s}-upperarm-shoulder-muscle-incr": 0.4,
+   "arms/{s}-upperarm-muscle-incr": 0.3,
+   "neck/measure-neck-circ-incr": 0.5,
+   "chin/chin-jaw-drop-incr": 0.0,
+   "chin/chin-bones-incr": 0.4,
+   "nose/nose-hump-incr": 0.4,
+   "head/head-square": 0.3,
+   "head/head-fat-decr": 0.6,
+   "cheek/{s}-cheek-volume-decr": 0.5,
+   "cheek/{s}-cheek-bones-incr": 0.5,
+   "chin/chin-prominent-incr": 0.3,
+   "eyebrows/eyebrows-trans-down": 0.3,
+   "neck/neck-scale-horiz-incr": 0.3,
+   "eyes/{s}-eye-height2-incr": 0.5,
+   "eyes/{s}-eye-scale-incr": 0.2,
+   "eyes/{s}-eye-bag-decr": 0.4,
+   "head/head-scale-vert-decr": 0.3
+  },
+  "skin": {
+   "tone": "#c99a7e",
+   "redness": 1.0,
+   "lips": "#a0625a"
+  },
+  "hair": {
+   "style": "buzz",
+   "color": "#1e1712",
+   "line": 0.062,
+   "density": 0.85
+  },
+  "beard": {
+   "density": 0.45,
+   "color": "#1e1712",
+   "mustache": 1.0
+  },
+  "eyes": "#4a3020",
+  "definition": 0.8,
+  "shorts": {
+   "color": "#1a7a3a",
+   "trim": "#f2f2f2",
+   "length": 0.5
+  }
+ },
+ "rookie_1": {
+  "macro": {
+   "muscle": 0.62,
+   "weight": 0.42,
+   "height": 0.52,
+   "proportions": 0.85,
+   "race": {
+    "caucasian": 0.7,
+    "african": 0.15,
+    "asian": 0.15
+   }
+  },
+  "targets": {
+   "eyes/{s}-eye-height2-incr": 0.5,
+   "eyes/{s}-eye-scale-incr": 0.2,
+   "eyes/{s}-eye-bag-decr": 0.4,
+   "head/head-fat-decr": 0.5,
+   "cheek/{s}-cheek-volume-decr": 0.4,
+   "cheek/{s}-cheek-bones-incr": 0.4,
+   "head/head-scale-vert-decr": 0.3,
+   "torso/torso-muscle-pectoral-incr": 0.0,
+   "torso/torso-muscle-dorsi-incr": 0.0,
+   "stomach/stomach-tone-incr": 0.2,
+   "arms/{s}-upperarm-shoulder-muscle-incr": 0.0,
+   "arms/{s}-upperarm-muscle-incr": 0.0,
+   "neck/measure-neck-circ-incr": 0.35,
+   "nose/nose-scale-horiz-decr": 0.2,
+   "chin/chin-prominent-incr": 0.2
+  },
+  "skin": {
+   "tone": "#c08a6a",
+   "redness": 0.9,
+   "lips": "#9a5a50"
+  },
+  "hair": {
+   "style": "buzz",
+   "color": "#2a1d14",
+   "line": 0.07,
+   "density": 0.9
+  },
+  "beard": {
+   "density": 0.0
+  },
+  "eyes": "#5b3a22",
+  "definition": 0.45,
+  "shorts": {
+   "color": "#222222",
+   "trim": "#d4a017",
+   "length": 0.48
+  }
+ },
+ "rookie_2": {
+  "macro": {
+   "muscle": 0.78,
+   "weight": 0.4,
+   "height": 0.52,
+   "proportions": 0.85,
+   "race": {
+    "caucasian": 0.7,
+    "african": 0.15,
+    "asian": 0.15
+   }
+  },
+  "targets": {
+   "eyes/{s}-eye-height2-incr": 0.5,
+   "eyes/{s}-eye-scale-incr": 0.2,
+   "eyes/{s}-eye-bag-decr": 0.4,
+   "head/head-fat-decr": 0.5,
+   "cheek/{s}-cheek-volume-decr": 0.4,
+   "cheek/{s}-cheek-bones-incr": 0.4,
+   "head/head-scale-vert-decr": 0.3,
+   "torso/torso-muscle-pectoral-incr": 0.25,
+   "torso/torso-muscle-dorsi-incr": 0.25,
+   "stomach/stomach-tone-incr": 0.4,
+   "arms/{s}-upperarm-shoulder-muscle-incr": 0.2,
+   "arms/{s}-upperarm-muscle-incr": 0.16000000000000003,
+   "neck/measure-neck-circ-incr": 0.5,
+   "nose/nose-scale-horiz-decr": 0.2,
+   "chin/chin-prominent-incr": 0.2
+  },
+  "skin": {
+   "tone": "#c08a6a",
+   "redness": 0.9,
+   "lips": "#9a5a50"
+  },
+  "hair": {
+   "style": "buzz",
+   "color": "#2a1d14",
+   "line": 0.07,
+   "density": 0.9
+  },
+  "beard": {
+   "density": 0.0
+  },
+  "eyes": "#5b3a22",
+  "definition": 0.6,
+  "shorts": {
+   "color": "#222222",
+   "trim": "#d4a017",
+   "length": 0.48
+  }
+ },
+ "rookie_3": {
+  "macro": {
+   "muscle": 0.95,
+   "weight": 0.38,
+   "height": 0.52,
+   "proportions": 0.85,
+   "race": {
+    "caucasian": 0.7,
+    "african": 0.15,
+    "asian": 0.15
+   }
+  },
+  "targets": {
+   "eyes/{s}-eye-height2-incr": 0.5,
+   "eyes/{s}-eye-scale-incr": 0.2,
+   "eyes/{s}-eye-bag-decr": 0.4,
+   "head/head-fat-decr": 0.5,
+   "cheek/{s}-cheek-volume-decr": 0.4,
+   "cheek/{s}-cheek-bones-incr": 0.4,
+   "head/head-scale-vert-decr": 0.3,
+   "torso/torso-muscle-pectoral-incr": 0.5,
+   "torso/torso-muscle-dorsi-incr": 0.5,
+   "stomach/stomach-tone-incr": 0.7,
+   "arms/{s}-upperarm-shoulder-muscle-incr": 0.45,
+   "arms/{s}-upperarm-muscle-incr": 0.36000000000000004,
+   "neck/measure-neck-circ-incr": 0.6499999999999999,
+   "nose/nose-scale-horiz-decr": 0.2,
+   "chin/chin-prominent-incr": 0.2
+  },
+  "skin": {
+   "tone": "#c08a6a",
+   "redness": 0.9,
+   "lips": "#9a5a50"
+  },
+  "hair": {
+   "style": "buzz",
+   "color": "#2a1d14",
+   "line": 0.07,
+   "density": 0.9
+  },
+  "beard": {
+   "density": 0.0
+  },
+  "eyes": "#5b3a22",
+  "definition": 0.85,
+  "shorts": {
+   "color": "#222222",
+   "trim": "#d4a017",
+   "length": 0.48
+  }
+ },
+ "diego": {
+  "macro": {
+   "muscle": 0.6,
+   "weight": 0.62,
+   "height": 0.45,
+   "proportions": 0.6,
+   "race": {
+    "caucasian": 0.8,
+    "african": 0.1,
+    "asian": 0.1
+   }
+  },
+  "targets": {
+   "eyes/{s}-eye-height2-incr": 0.5,
+   "eyes/{s}-eye-scale-incr": 0.2,
+   "eyes/{s}-eye-bag-decr": 0.4,
+   "head/head-fat-decr": 0.5,
+   "cheek/{s}-cheek-volume-decr": 0.4,
+   "cheek/{s}-cheek-bones-incr": 0.4,
+   "head/head-scale-vert-decr": 0.3,
+   "torso/torso-muscle-pectoral-incr": 0.2,
+   "torso/torso-muscle-dorsi-incr": 0.2,
+   "stomach/stomach-tone-incr": -0.0,
+   "arms/{s}-upperarm-shoulder-muscle-incr": 0.3,
+   "arms/{s}-upperarm-muscle-incr": 0.24,
+   "neck/measure-neck-circ-incr": 0.6,
+   "stomach/stomach-pregnant-incr": 0.25,
+   "nose/nose-scale-horiz-incr": 0.3,
+   "nose/nose-hump-incr": 0.6,
+   "head/head-square": 0.5,
+   "chin/chin-bones-incr": 0.3
+  },
+  "skin": {
+   "tone": "#b98563",
+   "redness": 1.1,
+   "lips": "#9a5a50"
+  },
+  "hair": {
+   "style": "buzz",
+   "color": "#151010",
+   "line": 0.05,
+   "density": 0.95
+  },
+  "beard": {
+   "density": 0.75,
+   "color": "#151010",
+   "mustache": 1.0
+  },
+  "eyes": "#3a2416",
+  "definition": 0.5,
+  "shorts": {
+   "color": "#b3141c",
+   "trim": "#ffffff",
+   "length": 0.5
+  }
+ },
+ "malik": {
+  "macro": {
+   "muscle": 0.9,
+   "weight": 0.4,
+   "height": 0.55,
+   "proportions": 0.9,
+   "race": {
+    "african": 1.0
+   }
+  },
+  "targets": {
+   "eyes/{s}-eye-height2-incr": 0.5,
+   "eyes/{s}-eye-scale-incr": 0.2,
+   "eyes/{s}-eye-bag-decr": 0.4,
+   "head/head-fat-decr": 0.5,
+   "cheek/{s}-cheek-volume-decr": 0.4,
+   "cheek/{s}-cheek-bones-incr": 0.4,
+   "head/head-scale-vert-decr": 0.3,
+   "torso/torso-muscle-pectoral-incr": 0.4,
+   "torso/torso-muscle-dorsi-incr": 0.4,
+   "stomach/stomach-tone-incr": 0.6,
+   "arms/{s}-upperarm-shoulder-muscle-incr": 0.4,
+   "arms/{s}-upperarm-muscle-incr": 0.32000000000000006,
+   "neck/measure-neck-circ-incr": 0.5,
+   "chin/chin-bones-incr": 0.3,
+   "head/head-square": 0.2
+  },
+  "skin": {
+   "tone": "#5e3a26",
+   "redness": 0.5,
+   "lips": "#4a2a22"
+  },
+  "hair": {
+   "style": "bald",
+   "color": "#0d0a08",
+   "line": 0.06,
+   "density": 0.9
+  },
+  "beard": {
+   "density": 0.35,
+   "color": "#0d0a08",
+   "mustache": 0.6
+  },
+  "eyes": "#24150c",
+  "definition": 0.85,
+  "shorts": {
+   "color": "#f0f0f0",
+   "trim": "#d4a017",
+   "length": 0.5
+  }
+ },
+ "kane": {
+  "macro": {
+   "muscle": 1.0,
+   "weight": 0.42,
+   "height": 0.5,
+   "proportions": 0.85,
+   "race": {
+    "african": 0.45,
+    "caucasian": 0.45,
+    "asian": 0.1
+   }
+  },
+  "targets": {
+   "eyes/{s}-eye-height2-incr": 0.5,
+   "eyes/{s}-eye-scale-incr": 0.2,
+   "eyes/{s}-eye-bag-decr": 0.4,
+   "head/head-fat-decr": 0.5,
+   "cheek/{s}-cheek-volume-decr": 0.4,
+   "cheek/{s}-cheek-bones-incr": 0.4,
+   "head/head-scale-vert-decr": 0.3,
+   "torso/torso-muscle-pectoral-incr": 0.5,
+   "torso/torso-muscle-dorsi-incr": 0.5,
+   "stomach/stomach-tone-incr": 0.8,
+   "arms/{s}-upperarm-shoulder-muscle-incr": 0.5,
+   "arms/{s}-upperarm-muscle-incr": 0.4,
+   "neck/measure-neck-circ-incr": 0.7,
+   "chin/chin-bones-incr": 0.5,
+   "head/head-square": 0.4,
+   "nose/nose-hump-incr": 0.3
+  },
+  "skin": {
+   "tone": "#8f6248",
+   "redness": 0.7,
+   "lips": "#6e4036"
+  },
+  "hair": {
+   "style": "buzz",
+   "color": "#120d0a",
+   "line": 0.058,
+   "density": 0.9
+  },
+  "beard": {
+   "density": 0.25,
+   "color": "#120d0a",
+   "mustache": 0.5
+  },
+  "eyes": "#2a1a10",
+  "definition": 0.95,
+  "shorts": {
+   "color": "#141414",
+   "trim": "#c8102e",
+   "length": 0.42
+  },
+  "tattoo": {
+   "side": "Left"
+  }
+ },
+ "sven": {
+  "macro": {
+   "muscle": 0.95,
+   "weight": 0.48,
+   "height": 0.62,
+   "proportions": 0.95,
+   "race": {
+    "caucasian": 1.0
+   }
+  },
+  "targets": {
+   "eyes/{s}-eye-height2-incr": 0.5,
+   "eyes/{s}-eye-scale-incr": 0.2,
+   "eyes/{s}-eye-bag-decr": 0.4,
+   "head/head-fat-decr": 0.5,
+   "cheek/{s}-cheek-volume-decr": 0.4,
+   "cheek/{s}-cheek-bones-incr": 0.4,
+   "head/head-scale-vert-decr": 0.3,
+   "torso/torso-muscle-pectoral-incr": 0.6,
+   "torso/torso-muscle-dorsi-incr": 0.6,
+   "stomach/stomach-tone-incr": 0.6,
+   "arms/{s}-upperarm-shoulder-muscle-incr": 0.5,
+   "arms/{s}-upperarm-muscle-incr": 0.4,
+   "neck/measure-neck-circ-incr": 0.7,
+   "chin/chin-bones-incr": 0.5,
+   "chin/chin-prominent-incr": 0.4,
+   "head/head-square": 0.4,
+   "eyebrows/eyebrows-trans-down": 0.3
+  },
+  "skin": {
+   "tone": "#d2a487",
+   "redness": 1.1,
+   "lips": "#b06c64"
+  },
+  "hair": {
+   "style": "buzz",
+   "color": "#c9a35a",
+   "brows": "#a88446",
+   "line": 0.065,
+   "density": 0.8
+  },
+  "beard": {
+   "density": 0.7,
+   "color": "#b48a48",
+   "mustache": 1.0
+  },
+  "eyes": "#4f7ea8",
+  "definition": 0.85,
+  "shorts": {
+   "color": "#1f4fd1",
+   "trim": "#f2f2f2",
+   "length": 0.5
+  }
+ }
+}

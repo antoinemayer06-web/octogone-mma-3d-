@@ -233,3 +233,23 @@ body.touch #fps { display: none; }
   .spec span { display: none; }
   .flashtext.special { font-size: 26px; }
 }
+
+/* ---------------------------------------------------------------- V4 : carrière */
+.lvl-confirme { background: #9c27b0; }
+.sel-nameinput { font-family: Impact, sans-serif; font-size: 24px; letter-spacing: 1px; background: transparent; color: #fff; border: none; border-bottom: 1px dashed #555; width: 100%; max-width: 260px; padding: 0; }
+.sel-nameinput:focus { outline: none; border-bottom-color: #ffcf3a; }
+.sel-points { margin-top: 4px; font-size: 13px; color: #999; }
+.sel-points.has { color: #ffd84a; animation: specpulse .8s ease-in-out infinite alternate; }
+.sel-points b { font-size: 16px; }
+.sel-up { width: 22px; height: 22px; min-width: 0; padding: 0; font-size: 16px; line-height: 18px; border-radius: 50%; background: #3a2f08; border: 1px solid #ffd84a; color: #ffd84a; }
+.sel-up:disabled { opacity: 0.2; border-color: #555; color: #555; background: transparent; }
+.sel-card { position: relative; }
+.sel-card.locked { opacity: 0.4; filter: grayscale(1); cursor: not-allowed; }
+.sel-card.locked img { filter: brightness(0.15); }
+.sel-card .done { position: absolute; top: 2px; right: 4px; color: #4caf50; font-size: 14px; }
+#end-career { margin-top: 6px; color: #ffd84a; font-size: 15px; }
+@media (max-width: 950px), (max-height: 520px) {
+  .sel-nameinput { font-size: 16px; }
+  .sel-points { font-size: 10px; }
+  .sel-up { width: 18px; height: 18px; font-size: 13px; line-height: 14px; }
+}

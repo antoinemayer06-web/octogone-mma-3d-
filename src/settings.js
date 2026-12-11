@@ -2,8 +2,7 @@
 const KEY = 'octogone-mma-settings-v1';
 
 const defaults = {
-  playerId: 'leo', // combattant choisi (voir roster.js)
-  enemyId: 'diego', // adversaire = niveau du combat
+  enemyId: 'diego', // adversaire choisi (niveau 1 à 5, voir roster.js / career.js)
   violence: 'full', // off | reduced | full
   quality: 'high', // low | high
 };
