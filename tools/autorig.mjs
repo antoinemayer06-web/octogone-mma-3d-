@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 
 const [input, output, cfgPath, flag] = process.argv.slice(2);
+const flagJoints = flag === '--joints';
 const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
 
 // ------------------------------------------------------------------ lecture GLB
@@ -148,7 +149,7 @@ for (const [name, axis, r, half, keep, bias] of cfg.recenter || []) {
     if (bias) joints[n].add(new THREE.Vector3(n.startsWith('Right') ? -bias[0] : bias[0], bias[1], bias[2]));
   }
 }
-if (flag === '--joints') {
+if (flagJoints) {
   for (const n of NAMES) console.log(n.padEnd(18), joints[n].toArray().map((x) => x.toFixed(3)).join('  '));
   fs.writeFileSync(output, JSON.stringify(Object.fromEntries(NAMES.map((n) => [n, joints[n].toArray()]))));
   process.exit(0);
@@ -267,94 +268,155 @@ for (let i = 0; i < nv; i++) {
 console.log(`${nv} sommets, ${blind} sans os visible (os le plus proche utilisé)`);
 
 // ------------------------------------------------------------------ écriture GLB
-const chunks = [];
-let binLen = 0;
-const views = [];
-function addView(bytes, target) {
-  const pad = (4 - (binLen % 4)) % 4;
-  if (pad) { chunks.push(Buffer.alloc(pad)); binLen += pad; }
-  views.push({ buffer: 0, byteOffset: binLen, byteLength: bytes.byteLength, ...(target ? { target } : {}) });
-  chunks.push(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-  binLen += bytes.byteLength;
-  return views.length - 1;
-}
-const accessors = [];
-function addAccessor(arr, type, componentType, target, minmax = false) {
-  const view = addView(arr, target);
-  const n = NCOMP[type];
-  const acc = { bufferView: view, componentType, count: arr.length / n, type };
-  if (minmax) {
-    const mn = Array(n).fill(Infinity);
-    const mx = Array(n).fill(-Infinity);
-    for (let i = 0; i < arr.length; i++) { mn[i % n] = Math.min(mn[i % n], arr[i]); mx[i % n] = Math.max(mx[i % n], arr[i]); }
-    acc.min = mn; acc.max = mx;
+function writeOut(outPath, srcJ, srcBin, pos, nor, uv, index, joints) {
+  const nv = pos.length / 3;
+  const chunks = [];
+  let binLen = 0;
+  const views = [];
+  function addView(bytes, target) {
+    const pad = (4 - (binLen % 4)) % 4;
+    if (pad) { chunks.push(Buffer.alloc(pad)); binLen += pad; }
+    views.push({ buffer: 0, byteOffset: binLen, byteLength: bytes.byteLength, ...(target ? { target } : {}) });
+    chunks.push(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+    binLen += bytes.byteLength;
+    return views.length - 1;
   }
-  accessors.push(acc);
-  return accessors.length - 1;
-}
-const aPos = addAccessor(pos, 'VEC3', 5126, 34962, true);
-const aNor = addAccessor(nor, 'VEC3', 5126, 34962);
-const aUv = addAccessor(uv, 'VEC2', 5126, 34962);
-const aJ = addAccessor(jointsArr, 'VEC4', 5123, 34962);
-const aW = addAccessor(weightsArr, 'VEC4', 5126, 34962);
-const idx = nv < 65536 ? Uint16Array.from(index) : Uint32Array.from(index);
-const aIdx = addAccessor(idx, 'SCALAR', idx instanceof Uint16Array ? 5123 : 5125, 34963);
-const ibm = new Float32Array(NAMES.length * 16);
-NAMES.forEach((n, i) => new THREE.Matrix4().makeTranslation(-joints[n].x, -joints[n].y, -joints[n].z).toArray(ibm, i * 16));
-const aIbm = addAccessor(ibm, 'MAT4', 5126);
-// texture couleur d'origine (on ne garde qu'elle : plus léger)
-const texIdx = cfg.colorTexture ?? 0;
-const img = J.images[J.textures[texIdx].source];
-const ibv = J.bufferViews[img.bufferView];
-const imgBytes = src.bin.subarray(ibv.byteOffset || 0, (ibv.byteOffset || 0) + ibv.byteLength);
-const imgView = addView(new Uint8Array(imgBytes));
+  const accessors = [];
+  function addAccessor(arr, type, componentType, target, minmax = false) {
+    const view = addView(arr, target);
+    const n = NCOMP[type];
+    const acc = { bufferView: view, componentType, count: arr.length / n, type };
+    if (minmax) {
+      const mn = Array(n).fill(Infinity);
+      const mx = Array(n).fill(-Infinity);
+      for (let i = 0; i < arr.length; i++) { mn[i % n] = Math.min(mn[i % n], arr[i]); mx[i % n] = Math.max(mx[i % n], arr[i]); }
+      acc.min = mn; acc.max = mx;
+    }
+    accessors.push(acc);
+    return accessors.length - 1;
+  }
+  const aPos = addAccessor(pos, 'VEC3', 5126, 34962, true);
+  const aNor = addAccessor(nor, 'VEC3', 5126, 34962);
+  const aUv = addAccessor(uv, 'VEC2', 5126, 34962);
+  const aJ = addAccessor(jointsArr, 'VEC4', 5123, 34962);
+  const aW = addAccessor(weightsArr, 'VEC4', 5126, 34962);
+  const idx = nv < 65536 ? Uint16Array.from(index) : Uint32Array.from(index);
+  const aIdx = addAccessor(idx, 'SCALAR', idx instanceof Uint16Array ? 5123 : 5125, 34963);
+  const ibm = new Float32Array(NAMES.length * 16);
+  NAMES.forEach((n, i) => new THREE.Matrix4().makeTranslation(-joints[n].x, -joints[n].y, -joints[n].z).toArray(ibm, i * 16));
+  const aIbm = addAccessor(ibm, 'MAT4', 5126);
 
-const nodes = [];
-nodes.push({ name: 'Armature', children: [], extras: { ironcage: cfg.flags || {} } });
-nodes.push({ name: 'Body', mesh: 0, skin: 0 });
-nodes[0].children.push(1);
-const nodeOf = {};
-for (const n of NAMES) {
-  nodeOf[n] = nodes.length;
-  const par = PARENT[n];
-  const t = par ? joints[n].clone().sub(joints[par]) : joints[n].clone();
-  nodes.push({ name: 'mixamorig:' + n, translation: t.toArray() });
+  // textures : couleur (+ rugosité/métal si le fichier en a une)
+  const srcMat = srcJ.materials?.[srcJ.meshes[0].primitives[0].material ?? 0] || {};
+  const pbr = srcMat.pbrMetallicRoughness || {};
+  const colorTex = cfg.colorTexture ?? pbr.baseColorTexture?.index ?? 0;
+  const mrTex = cfg.colorTexture === undefined ? pbr.metallicRoughnessTexture?.index : undefined;
+  const images = [];
+  const textures = [];
+  function addTex(ti) {
+    const img = srcJ.images[srcJ.textures[ti].source];
+    const ibv = srcJ.bufferViews[img.bufferView];
+    const bytes = srcBin.subarray(ibv.byteOffset || 0, (ibv.byteOffset || 0) + ibv.byteLength);
+    images.push({ bufferView: addView(new Uint8Array(bytes)), mimeType: img.mimeType });
+    textures.push({ source: images.length - 1, sampler: 0 });
+    return textures.length - 1;
+  }
+  const material = { name: 'Body', doubleSided: true, pbrMetallicRoughness: { baseColorTexture: { index: addTex(colorTex) }, metallicFactor: 0 } };
+  if (mrTex !== undefined) {
+    material.pbrMetallicRoughness.metallicRoughnessTexture = { index: addTex(mrTex) };
+    material.pbrMetallicRoughness.roughnessFactor = cfg.roughness ?? 1;
+  } else {
+    material.pbrMetallicRoughness.roughnessFactor = cfg.roughness ?? 0.62;
+  }
+
+  const nodes = [];
+  nodes.push({ name: 'Armature', children: [], extras: { ironcage: cfg.flags || {} } });
+  nodes.push({ name: 'Body', mesh: 0, skin: 0 });
+  nodes[0].children.push(1);
+  const nodeOf = {};
+  for (const n of NAMES) {
+    nodeOf[n] = nodes.length;
+    const par = PARENT[n];
+    const t = par ? joints[n].clone().sub(joints[par]) : joints[n].clone();
+    nodes.push({ name: 'mixamorig:' + n, translation: t.toArray() });
+  }
+  for (const n of NAMES) {
+    const par = PARENT[n];
+    const holder = par ? nodes[nodeOf[par]] : nodes[0];
+    (holder.children ||= []).push(nodeOf[n]);
+  }
+  const gltf = {
+    asset: { version: '2.0', generator: 'ironcage autorig', extras: srcJ.asset.extras },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes,
+    meshes: [{ name: 'Body', primitives: [{ attributes: { POSITION: aPos, NORMAL: aNor, TEXCOORD_0: aUv, JOINTS_0: aJ, WEIGHTS_0: aW }, indices: aIdx, material: 0 }] }],
+    skins: [{ joints: NAMES.map((n) => nodeOf[n]), inverseBindMatrices: aIbm, skeleton: nodeOf.Hips }],
+    materials: [material],
+    textures,
+    samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }],
+    images,
+    accessors,
+    bufferViews: views,
+    buffers: [{ byteLength: 0 }],
+  };
+  let binBuf = Buffer.concat(chunks);
+  binBuf = Buffer.concat([binBuf, Buffer.alloc((4 - (binBuf.length % 4)) % 4)]);
+  gltf.buffers[0].byteLength = binBuf.length;
+  let jsonBuf = Buffer.from(JSON.stringify(gltf), 'utf8');
+  jsonBuf = Buffer.concat([jsonBuf, Buffer.alloc((4 - (jsonBuf.length % 4)) % 4, 0x20)]);
+  const header = Buffer.alloc(12);
+  header.writeUInt32LE(0x46546c67, 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(12 + 8 + jsonBuf.length + 8 + binBuf.length, 8);
+  const ch = (len, type) => { const b = Buffer.alloc(8); b.writeUInt32LE(len, 0); b.writeUInt32LE(type, 4); return b; };
+  fs.writeFileSync(outPath, Buffer.concat([header, ch(jsonBuf.length, 0x4e4f534a), jsonBuf, ch(binBuf.length, 0x004e4942), binBuf]));
+  console.log('écrit', outPath, (fs.statSync(outPath).size / 1e6).toFixed(2), 'Mo');
 }
-for (const n of NAMES) {
-  const par = PARENT[n];
-  const holder = par ? nodes[nodeOf[par]] : nodes[0];
-  (holder.children ||= []).push(nodeOf[n]);
+
+writeOut(output, J, src.bin, pos, nor, uv, index, joints);
+
+// ------------------------------------------------------------------ variantes
+// Même maillage (même ordre des sommets), autres proportions : on garde les poids
+// et on déplace chaque articulation comme les sommets qui l'entourent.
+//   --variants autre.glb:sortie.glb,autre2.glb:sortie2.glb
+const vi = process.argv.indexOf('--variants');
+if (vi > 0) {
+  for (const pair of process.argv[vi + 1].split(',')) {
+    const [vin, vout] = pair.split(':');
+    const vs = readGLB(fs.readFileSync(vin));
+    const vp = vs.json.meshes[0].primitives[0];
+    const vpos = readAccessor(vs.json, vs.bin, vp.attributes.POSITION);
+    if (vpos.length !== pos.length) throw new Error(vin + ' : maillage différent');
+    const vnor = readAccessor(vs.json, vs.bin, vp.attributes.NORMAL);
+    const vuv = readAccessor(vs.json, vs.bin, vp.attributes.TEXCOORD_0);
+    const vidx = readAccessor(vs.json, vs.bin, vp.indices);
+    const vj = {};
+    for (const n of NAMES) {
+      const p = joints[n];
+      let sw = 0;
+      const d = new THREE.Vector3();
+      for (let i = 0; i < nv; i++) {
+        const dx = pos[i * 3] - p.x, dy = pos[i * 3 + 1] - p.y, dz = pos[i * 3 + 2] - p.z;
+        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist > 0.15) continue;
+        const w = 1 / (dist + 0.02) ** 2;
+        sw += w;
+        d.x += (vpos[i * 3] - pos[i * 3]) * w;
+        d.y += (vpos[i * 3 + 1] - pos[i * 3 + 1]) * w;
+        d.z += (vpos[i * 3 + 2] - pos[i * 3 + 2]) * w;
+      }
+      vj[n] = p.clone().add(sw ? d.divideScalar(sw) : d);
+      if (Math.abs(p.x) < 1e-6) vj[n].x = 0; // axe central
+    }
+    // symétrie gauche/droite (comme le modèle de base)
+    for (const n of NAMES) if (n.startsWith('Left')) {
+      const r = 'Right' + n.slice(4);
+      const avg = new THREE.Vector3((vj[n].x - vj[r].x) / 2, (vj[n].y + vj[r].y) / 2, (vj[n].z + vj[r].z) / 2);
+      if (Math.abs(joints[n].x + joints[r].x) < 1e-4 && Math.abs(joints[n].y - joints[r].y) < 1e-4 && Math.abs(joints[n].z - joints[r].z) < 1e-4) {
+        vj[n].copy(avg); vj[r].set(-avg.x, avg.y, avg.z);
+      }
+    }
+    writeOut(vout, vs.json, vs.bin, vpos, vnor, vuv, vidx, vj);
+  }
 }
-const gltf = {
-  asset: { version: '2.0', generator: 'ironcage autorig', extras: J.asset.extras },
-  scene: 0,
-  scenes: [{ nodes: [0] }],
-  nodes,
-  meshes: [{ name: 'Body', primitives: [{ attributes: { POSITION: aPos, NORMAL: aNor, TEXCOORD_0: aUv, JOINTS_0: aJ, WEIGHTS_0: aW }, indices: aIdx, material: 0 }] }],
-  skins: [{ joints: NAMES.map((n) => nodeOf[n]), inverseBindMatrices: aIbm, skeleton: nodeOf.Hips }],
-  materials: [{
-    name: 'Body',
-    pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: cfg.roughness ?? 0.62 },
-    doubleSided: true,
-  }],
-  textures: [{ source: 0, sampler: 0 }],
-  samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }],
-  images: [{ bufferView: imgView, mimeType: img.mimeType }],
-  accessors,
-  bufferViews: views,
-  buffers: [{ byteLength: binLen }],
-};
-let jsonBuf = Buffer.from(JSON.stringify(gltf), 'utf8');
-jsonBuf = Buffer.concat([jsonBuf, Buffer.alloc((4 - (jsonBuf.length % 4)) % 4, 0x20)]);
-let binBuf = Buffer.concat(chunks);
-binBuf = Buffer.concat([binBuf, Buffer.alloc((4 - (binBuf.length % 4)) % 4)]);
-gltf.buffers[0].byteLength = binBuf.length;
-jsonBuf = Buffer.from(JSON.stringify(gltf), 'utf8');
-jsonBuf = Buffer.concat([jsonBuf, Buffer.alloc((4 - (jsonBuf.length % 4)) % 4, 0x20)]);
-const header = Buffer.alloc(12);
-header.writeUInt32LE(0x46546c67, 0);
-header.writeUInt32LE(2, 4);
-header.writeUInt32LE(12 + 8 + jsonBuf.length + 8 + binBuf.length, 8);
-const ch = (len, type) => { const b = Buffer.alloc(8); b.writeUInt32LE(len, 0); b.writeUInt32LE(type, 4); return b; };
-fs.writeFileSync(output, Buffer.concat([header, ch(jsonBuf.length, 0x4e4f534a), jsonBuf, ch(binBuf.length, 0x004e4942), binBuf]));
-console.log('écrit', output, (fs.statSync(output).size / 1e6).toFixed(2), 'Mo');

@@ -2,7 +2,8 @@
 const KEY = 'octogone-mma-settings-v1';
 
 const defaults = {
-  difficulty: 'normal', // easy | normal | hard
+  playerId: 'leo', // combattant choisi (voir roster.js)
+  enemyId: 'diego', // adversaire = niveau du combat
   violence: 'full', // off | reduced | full
   quality: 'high', // low | high
 };
@@ -31,13 +32,11 @@ export function saveSettings() {
 export const params = new URLSearchParams(location.search);
 
 export const LABELS = {
-  difficulty: { easy: 'Facile', normal: 'Normal', hard: 'Difficile' },
   violence: { off: 'Off', reduced: 'Réduite', full: 'Complète' },
   quality: { low: 'Basse', high: 'Haute' },
 };
 
 export const ORDER = {
-  difficulty: ['easy', 'normal', 'hard'],
   violence: ['off', 'reduced', 'full'],
   quality: ['low', 'high'],
 };

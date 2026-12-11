@@ -1,25 +1,5 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
-import fs from 'node:fs';
-import path from 'node:path';
-
-// Liste des modèles présents dans public/models, figée au moment du build
-// (import 'virtual:models'). Évite de sonder le réseau et marche hors-ligne.
-function modelsList() {
-  const id = 'virtual:models';
-  return {
-    name: 'models-list',
-    resolveId(src) {
-      return src === id ? '\0' + id : null;
-    },
-    load(src) {
-      if (src !== '\0' + id) return null;
-      const dir = path.resolve('public/models');
-      const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /\.(glb|fbx)$/i.test(f)) : [];
-      return `export default ${JSON.stringify(files)};`;
-    },
-  };
-}
 
 // base './' : chemins relatifs. Fonctionne sur Vercel (racine du domaine)
 // comme sur GitHub Pages (https://<utilisateur>.github.io/<repo>/).
@@ -30,7 +10,6 @@ export default defineConfig({
   base: './',
   build: { chunkSizeWarningLimit: 2000 },
   plugins: [
-    modelsList(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: null, // enregistrement manuel dans main.js
@@ -53,9 +32,17 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,glb,fbx,webmanifest}'],
+        // les combattants (≈ 2 Mo chacun) sont mis en cache au premier chargement
+        globPatterns: ['**/*.{js,css,html,png,jpg,webmanifest}', 'models/*.glb'],
         maximumFileSizeToCacheInBytes: 40 * 1024 * 1024,
         cleanupOutdatedCaches: true,
+        runtimeCaching: [
+          {
+            urlPattern: /models\/fighters\/.*\.glb$/,
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'fighters', expiration: { maxEntries: 12 } },
+          },
+        ],
       },
     }),
   ],

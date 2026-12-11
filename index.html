@@ -28,7 +28,6 @@
       <div class="subtitle">Combat MMA 3D — 3 rounds de 2 minutes</div>
       <div class="menu-buttons">
         <button id="btn-play" class="primary">Combat rapide</button>
-        <button id="btn-difficulty" data-setting="difficulty">Difficulté : <b></b></button>
         <button id="btn-violence" data-setting="violence">Violence : <b></b></button>
         <button id="btn-quality" data-setting="quality">Qualité : <b></b></button>
         <button id="btn-controls">Contrôles</button>
@@ -38,11 +37,28 @@
         <div class="vs">VS</div>
         <div class="corner blue"><i></i><span id="menu-p2"></span></div>
       </div>
-      <p class="credits">Modèles 3D « MMA Fighter » et « Mike Tyson boxer » par
-        <a href="https://sketchfab.com/3dUVpro" target="_blank" rel="noopener">3dUVpro</a> (Sketchfab),
-        licence <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>,
-        squelette ajouté pour le jeu.</p>
+      <p class="credits">Combattants : modèles 3D fournis par le créateur du jeu, squelette et animations ajoutés pour le jeu.</p>
       <p id="version"></p>
+    </div>
+
+    <div id="select" class="screen hidden">
+      <div class="sel-cols">
+        <div class="sel-col red">
+          <h3>VOTRE COMBATTANT</h3>
+          <div class="sel-list" id="sel-player-list"></div>
+          <div class="sel-detail" id="sel-player-detail"></div>
+        </div>
+        <div class="sel-vs">VS</div>
+        <div class="sel-col blue">
+          <h3>ADVERSAIRE <small>= niveau du combat</small></h3>
+          <div class="sel-list" id="sel-enemy-list"></div>
+          <div class="sel-detail" id="sel-enemy-detail"></div>
+        </div>
+      </div>
+      <div class="sel-buttons">
+        <button id="btn-sel-back">Retour</button>
+        <button id="btn-sel-fight" class="primary">Combattre !</button>
+      </div>
     </div>
 
     <div id="controls" class="screen modal hidden">
@@ -52,18 +68,15 @@
           <div><kbd>D</kbd> / <kbd>→</kbd></div><div>Avancer vers l'adversaire</div>
           <div><kbd>Q</kbd> / <kbd>←</kbd></div><div>Reculer</div>
           <div><kbd>Z</kbd> / <kbd>↑</kbd> &nbsp; <kbd>S</kbd> / <kbd>↓</kbd></div><div>Tourner autour de l'adversaire</div>
-          <div><kbd>J</kbd></div><div>Jab (tête) — rapide</div>
-          <div><kbd>K</kbd></div><div>Cross (tête) — puissant</div>
-          <div><kbd>U</kbd></div><div>Crochet au corps — vide la stamina</div>
-          <div><kbd>I</kbd></div><div>Uppercut (tête) — lent, très puissant</div>
-          <div><kbd>L</kbd></div><div>Low kick (jambes) — ralentit l'adversaire</div>
-          <div><kbd>O</kbd></div><div>High kick (tête) — très lent, dévastateur</div>
+          <div><kbd>J</kbd> <kbd>K</kbd> <kbd>U</kbd> <kbd>I</kbd> <kbd>L</kbd> <kbd>O</kbd></div><div>Les 6 frappes de votre combattant (affichées en bas à gauche pendant le combat)</div>
+          <div>Maintenir une frappe</div><div>Coup chargé : plus puissant, coûte plus d'énergie</div>
+          <div><kbd>P</kbd></div><div>Attaque spéciale (quand la jauge SPÉCIAL est pleine)</div>
           <div><kbd>Espace</kbd> (maintenir)</div><div>Bloquer (coûte de la stamina)</div>
-          <div><kbd>Shift</kbd></div><div>Esquiver (+ direction pour un pas de côté / en arrière)</div>
+          <div><kbd>Shift</kbd></div><div>Esquiver (+ direction : côté ou arrière). Juste après une esquive réussie : contre-attaque bonus</div>
           <div><kbd>Échap</kbd></div><div>Pause</div>
           <div><kbd>Entrée</kbd></div><div>Passer la pause entre les rounds</div>
         </div>
-        <p class="tip">Enchaînez les frappes pendant la fin d'un coup pour faire des combinaisons. La stamina basse rend vos coups lents et faibles.</p>
+        <p class="tip">Plus vous avez d'énergie, plus vous pouvez enchaîner vite (cliquez rapidement). Lever la garde au dernier moment = parade. L'énergie basse rend vos coups lents et faibles.</p>
         <button id="btn-controls-close" class="primary">OK</button>
       </div>
     </div>
@@ -78,6 +91,7 @@
             <div class="hbar"><label>JAMBES</label><div class="track"><div class="fill" id="p1-legs"></div></div></div>
           </div>
           <div class="stam"><div class="fill" id="p1-stam"></div></div>
+          <div class="spec"><div class="fill" id="p1-spec"></div><span>SPÉCIAL</span></div>
         </div>
         <div class="clockbox">
           <div class="brand">IRONCAGE FC</div>
@@ -92,6 +106,7 @@
             <div class="hbar"><label>JAMBES</label><div class="track"><div class="fill" id="p2-legs"></div></div></div>
           </div>
           <div class="stam"><div class="fill" id="p2-stam"></div></div>
+          <div class="spec"><div class="fill" id="p2-spec"></div><span>SPÉCIAL</span></div>
         </div>
       </div>
       <div id="announce"></div>
@@ -100,8 +115,8 @@
       <div id="hint" class="hint">
         <b>CONTRÔLES</b>
         <div><kbd>D</kbd><kbd>Q</kbd> avancer / reculer · <kbd>Z</kbd><kbd>S</kbd> tourner</div>
-        <div><kbd>J</kbd> jab · <kbd>K</kbd> cross · <kbd>U</kbd> crochet · <kbd>I</kbd> uppercut</div>
-        <div><kbd>L</kbd> low kick · <kbd>O</kbd> high kick</div>
+        <div id="hint-moves"></div>
+        <div>Maintenir = coup chargé · <kbd>P</kbd> spécial</div>
         <div><kbd>Espace</kbd> bloquer · <kbd>Shift</kbd> esquiver · <kbd>Échap</kbd> pause</div>
       </div>
       <div id="fps"></div>

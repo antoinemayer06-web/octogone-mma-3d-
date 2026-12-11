@@ -1,0 +1,65 @@
+// ---------------------------------------------------------------------------
+// Les combattants : niveau, style, statistiques et frappes propres à chacun.
+// Statistiques (1 = moyenne) :
+//   power   : dégâts infligés         speed  : vitesse des frappes
+//   defense : efficacité de la garde  chin   : résistance aux coups à la tête
+//   cardio  : récupération / coût de l'énergie
+// L'adversaire choisi détermine aussi le niveau de l'IA.
+// ---------------------------------------------------------------------------
+
+export const LEVELS = {
+  debutant: { label: 'Débutant', color: '#4caf50', ai: 'easy', rank: 1 },
+  intermediaire: { label: 'Intermédiaire', color: '#2196f3', ai: 'normal', rank: 2 },
+  pro: { label: 'Pro', color: '#ff9800', ai: 'hard', rank: 3 },
+  legende: { label: 'Légende', color: '#e53935', ai: 'legend', rank: 4 },
+};
+
+export const ROSTER = [
+  {
+    id: 'leo', name: 'Leo Marchetti', nick: 'Il Martello', country: 'Italie', level: 'pro',
+    style: 'Striker complet', model: 'leo.glb', gloves: '#f2b705',
+    stats: { power: 1.06, speed: 1.05, defense: 1.0, chin: 1.05, cardio: 1.05 },
+    moves: ['jab', 'cross', 'hook', 'uppercut', 'lowkick', 'highkick'],
+    special: 'superman',
+    desc: 'Le favori. Boxe précise et coups de pied tranchants, aucun point faible.',
+  },
+  {
+    id: 'diego', name: 'Diego Varela', nick: 'El Toro', country: 'Argentine', level: 'debutant',
+    style: 'Bagarreur', model: 'diego.glb', gloves: '#222222',
+    stats: { power: 0.9, speed: 0.95, defense: 0.72, chin: 0.9, cardio: 0.82 },
+    moves: ['jab', 'cross', 'hook', 'overhand', 'lowkick', 'highkick'],
+    special: 'haymaker',
+    desc: 'Courageux mais brouillon : il frappe large et laisse des ouvertures.',
+  },
+  {
+    id: 'malik', name: 'Malik Okoro', nick: 'Iron Hands', country: 'Nigeria', level: 'intermediaire',
+    style: 'Boxeur', model: 'malik.glb', gloves: '#f5f5f5',
+    stats: { power: 0.97, speed: 1.08, defense: 0.9, chin: 0.98, cardio: 1.0 },
+    moves: ['jab', 'cross', 'hook', 'uppercut', 'bodyhook', 'lowkick'],
+    special: 'flurry',
+    desc: 'Mains très rapides, travail au corps. Peu de coups de pied.',
+  },
+  {
+    id: 'kane', name: 'Kane Rivers', nick: 'Hurricane', country: 'États-Unis', level: 'pro',
+    style: 'Muay-thaï', model: 'kane.glb', gloves: '#1b1b1b',
+    stats: { power: 1.12, speed: 0.98, defense: 0.98, chin: 1.1, cardio: 1.0 },
+    moves: ['jab', 'cross', 'elbow', 'knee', 'lowkick', 'bodykick'],
+    special: 'flyingknee',
+    desc: "Coudes, genoux et low kicks : redoutable à courte distance.",
+  },
+  {
+    id: 'sven', name: 'Sven Lund', nick: 'Le Viking', country: 'Suède', level: 'legende',
+    style: 'Kickboxeur', model: 'sven.glb', gloves: '#1f4fd1',
+    stats: { power: 1.2, speed: 1.04, defense: 1.1, chin: 1.15, cardio: 1.1 },
+    moves: ['jab', 'cross', 'hook', 'uppercut', 'bodykick', 'highkick'],
+    special: 'spinkick',
+    desc: 'Champion invaincu. Puissant, patient, il punit chaque erreur.',
+  },
+];
+
+export const ROSTER_BY_ID = Object.fromEntries(ROSTER.map((f) => [f.id, f]));
+
+/** Valeur 0..100 pour l'affichage des barres de statistiques. */
+export function statPercent(v) {
+  return Math.round(Math.max(0, Math.min(1, (v - 0.65) / 0.6)) * 100);
+}

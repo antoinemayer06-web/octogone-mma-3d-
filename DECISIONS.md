@@ -70,3 +70,21 @@ Chaque fois qu'un point était ambigu, l'option la plus simple a été retenue.
 - Leur matériau d'origine (« specular-glossiness » + émissif) n'est plus géré par three.js : on garde seulement la texture couleur en matériau PBR standard (fichiers 2,6 Mo au lieu de 5 à 8 Mo).
 - Les gants étant modélisés, le jeu n'ajoute pas ses gants ; le short garde sa couleur d'origine ; la garde est abaissée pour ne pas cacher le visage (réglage `guardDrop`).
 - Rouge = MMA Fighter (gants rouges), bleu = le boxeur (gants noirs). Les noms affichés restent les noms fictifs du jeu. Crédits CC BY affichés dans le menu et le README.
+
+## V3 — 5 combattants, niveaux, coups chargés, attaques spéciales
+- **Personnages** : les 5 modèles fournis remplacent les anciens (MMA Fighter / boxeur supprimés). Xbot reste l'arbitre.
+- **Niveaux** (choix fait : le plus simple et le plus lisible) : Diego = Débutant, Malik = Intermédiaire, Leo = Pro (personnage principal, sélectionné par défaut), Kane = Pro (le 2ᵉ pro), Sven = Légende.
+- **Choix des combattants** : écran de sélection après « Combat rapide ». Le niveau de l'adversaire choisi fixe la difficulté de l'IA (débutant → facile, intermédiaire → normal, pro → difficile, légende → très difficile). Le bouton « Difficulté » du menu est supprimé.
+- **Squelettes** : les 5 modèles partagent le même maillage (mêmes sommets). Leo est rigué à partir de repères (`tools/rigs/leo.json`) ; les 4 autres reprennent ses poids de peau, et chaque articulation est déplacée selon le déplacement des sommets voisins (mode `--variants`).
+- **Frappes propres à chaque combattant** (6 chacun) et nouvelles frappes : crochet au corps, overhand, coude, genou, middle kick. Attaques spéciales : superman punch, haymaker, rafale, genou volant, coup de pied retourné. La jauge SPÉCIAL se remplit en touchant (un peu en encaissant). Une attaque spéciale lancée n'est pas arrêtée par un petit coup.
+- **Statistiques** : puissance, vitesse, défense (garde), menton (coups à la tête), cardio (énergie) — les légendes frappent plus fort et encaissent mieux.
+- **Coup chargé** : maintenir la touche (0,65 s max) : jusqu'à +85 % de puissance, coûte de l'énergie pendant la charge.
+- **Enchaînements rapides** : jusqu'à 2 frappes mémorisées ; le moment où la frappe suivante peut partir dépend de l'énergie et de la vitesse du combattant.
+- **Défense réaliste** : parade (garde levée moins de 0,2 s avant l'impact), garde qui laisse passer plus les coups au corps / coudes / pieds, low kick « checké » (fait mal à l'attaquant), contre après esquive ou parade (+30 %), coup qui cueille l'adversaire en train d'armer.
+- **Précision** : chaque coup vise une zone ; s'il frôle d'abord une autre zone (ex. uppercut qui monte le long du torse), il continue jusqu'à la zone visée. Le pas d'appui suit l'adversaire juste ce qu'il faut. Le coude et le genou ont été corrigés (le coude ne touchait jamais ; le genou partait sur le côté). Vérifié par un test automatique : chaque frappe de chaque combattant touche à sa distance.
+- **Dégâts** : réduits pour des combats plus longs (les combats IA contre IA de même niveau durent en général 1 à 2 rounds) ; knockdown sur gros coup propre, accumulation de coups à la tête ou fatigue du corps / des jambes.
+- **Chutes** : en deux temps — les jambes lâchent (animation dans le sens du coup), puis la physique prend la suite avec la même vitesse, muscles qui se relâchent progressivement.
+- **Caméra** : à l'intérieur de la cage, proche, cadre toujours les deux combattants en entier ; elle tourne doucement autour d'eux sans changer de côté. Sur téléphone, l'angle s'élargit au lieu de sortir de la cage.
+- **Déplacements** : plus lents et plus lourds (inertie), pas de côté beaucoup plus légers ; esquives gauche / droite / arrière conservées.
+- **Portraits** de l'écran de sélection : rendus par le jeu lui-même (`public/portraits`).
+- **Cache hors ligne** : les combattants sont mis en cache au premier chargement (et non tous au démarrage) pour ne pas télécharger 11 Mo d'un coup sur téléphone.

@@ -48,9 +48,9 @@ const PARTS = [
   { name: 'upperArmR', bone: 'RightArm', end: 'RightForeArm', r: 0.05, mass: 2.5, parent: 'chest', angle: 1.4 },
   { name: 'foreArmR', bone: 'RightForeArm', end: 'RightHand', extra: 0.1, r: 0.05, mass: 2, parent: 'upperArmR', angle: 1.3 },
   { name: 'thighL', bone: 'LeftUpLeg', end: 'LeftLeg', r: 0.08, mass: 8, parent: 'pelvis', angle: 1.1 },
-  { name: 'shinL', bone: 'LeftLeg', end: 'LeftFoot', r: 0.06, mass: 4, parent: 'thighL', angle: 1.2 },
+  { name: 'shinL', bone: 'LeftLeg', end: 'LeftFoot', r: 0.06, mass: 4, parent: 'thighL', angle: 1.0 },
   { name: 'thighR', bone: 'RightUpLeg', end: 'RightLeg', r: 0.08, mass: 8, parent: 'pelvis', angle: 1.1 },
-  { name: 'shinR', bone: 'RightLeg', end: 'RightFoot', r: 0.06, mass: 4, parent: 'thighR', angle: 1.2 },
+  { name: 'shinR', bone: 'RightLeg', end: 'RightFoot', r: 0.06, mass: 4, parent: 'thighR', angle: 1.0 },
 ];
 
 // os qui ne sont pas simulés : on les remet à une pose neutre
@@ -71,7 +71,7 @@ export class Ragdoll {
   }
 
   /** Construit le ragdoll depuis la pose actuelle et applique l'impulsion du coup. */
-  activate(impulse, hitPart = 'head', damping = 0.35) {
+  activate(impulse, hitPart = 'head', damping = 0.35, boneVel = null) {
     this.deactivate();
     const f = this.fighter;
     const B = f.bones;
@@ -118,7 +118,13 @@ export class Ragdoll {
       body.addShape(shape, new CANNON.Vec3(0, 0, 0), new CANNON.Quaternion(shapeQ.x, shapeQ.y, shapeQ.z, shapeQ.w));
       body.collisionFilterGroup = 2;
       body.collisionFilterMask = 1;
-      body.velocity.copy(vel);
+      // vitesse héritée de la chute animée (continuité du mouvement)
+      const bv = boneVel && (boneVel.get(bone) || null);
+      const ev = boneVel && (boneVel.get(end) || null);
+      if (bv) {
+        const v = ev ? bv.clone().add(ev).multiplyScalar(0.5) : bv;
+        body.velocity.set(v.x, v.y, v.z);
+      } else body.velocity.copy(vel);
       body.sleepSpeedLimit = 0.15;
       body.sleepTimeLimit = 0.6;
       this.world.addBody(body);
@@ -158,12 +164,26 @@ export class Ragdoll {
     target.body.applyImpulse(new CANNON.Vec3(impulse.x, impulse.y, impulse.z));
     byName.chest.body.applyImpulse(new CANNON.Vec3(impulse.x * 0.6, impulse.y * 0.3, impulse.z * 0.6));
     // genoux qui lâchent
-    byName.pelvis.body.applyImpulse(new CANNON.Vec3(-impulse.x * 0.15, -8, -impulse.z * 0.15));
+    byName.pelvis.body.applyImpulse(new CANNON.Vec3(-impulse.x * 0.15, boneVel ? -3 : -8, -impulse.z * 0.15));
     this.active = true;
     this.time = 0;
+    this.baseDamping = damping;
+    for (const p of this.parts) p.body.angularDamping = Math.max(damping, 0.85);
+  }
+
+  /** Tonus musculaire : le corps reste un peu raide au début de la chute puis se relâche. */
+  tone(dt) {
+    if (!this.active) return;
+    this.time += dt;
+    if (this.time < 0.9) {
+      const d = THREE.MathUtils.lerp(0.85, this.baseDamping, this.time / 0.9);
+      for (const p of this.parts) p.body.angularDamping = d;
+    }
   }
 
   setDamping(d) {
+    this.baseDamping = d;
+    this.time = Math.max(this.time || 0, 0.9);
     for (const p of this.parts) p.body.angularDamping = d;
   }
 

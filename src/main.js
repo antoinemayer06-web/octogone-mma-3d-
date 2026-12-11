@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { settings, saveSettings, LABELS, ORDER, params } from './settings.js';
-import { Game, FIGHTERS } from './game.js';
+import { Game } from './game.js';
 import { HUD, renderEndScreen } from './hud.js';
 import { Audio } from './audio.js';
-import { MOVE_BY_KEY } from './moves.js';
+import { SLOT_KEYS, SPECIAL_KEY } from './moves.js';
+import { initSelect, selectedPair } from './select.js';
 import { prepareTemplate } from './rig.js';
-import MODEL_FILES from 'virtual:models';
 import { initTouch, isTouchDevice } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
@@ -50,20 +49,26 @@ addEventListener('keydown', (e) => {
   }
   if (k === 'enter' && game.phase === 'break') game.skipBreak = true;
   if (!e.repeat) {
-    if (MOVE_BY_KEY[k]) game.playerAttack(MOVE_BY_KEY[k]);
+    const slot = SLOT_KEYS.indexOf(k);
+    if (slot >= 0) game.playerAttack(slot);
+    if (k === SPECIAL_KEY) game.playerAttack('special');
     if (k === 'shift') game.playerDodge(moveDirFromKeys());
   }
   keys.add(k);
   updateAxes();
 });
 addEventListener('keyup', (e) => {
-  keys.delete(e.key.toLowerCase());
+  const k = e.key.toLowerCase();
+  const slot = SLOT_KEYS.indexOf(k);
+  if (slot >= 0 && game) game.playerRelease(slot);
+  keys.delete(k);
   if (e.key === 'Shift') keys.delete('shift');
   updateAxes();
 });
 addEventListener('blur', () => {
   keys.clear();
   updateAxes();
+  if (game) for (let i = 0; i < SLOT_KEYS.length; i++) game.playerRelease(i);
 });
 
 // ------------------------------------------------------------------ menu
@@ -84,11 +89,29 @@ for (const btn of document.querySelectorAll('[data-setting]')) {
   });
 }
 
-$('menu-p1').textContent = FIGHTERS.player.name + ' (vous)';
-$('menu-p2').textContent = FIGHTERS.ai.name;
+function refreshMatchup() {
+  const { player, enemy } = selectedPair();
+  $('menu-p1').textContent = `${player.name} (vous)`;
+  $('menu-p2').innerHTML = `${enemy.name} <em class="lvl lvl-${enemy.level}">${LEVEL_LABEL[enemy.level]}</em>`;
+}
 $('btn-controls').onclick = () => $('controls').classList.remove('hidden');
 $('btn-controls-close').onclick = () => $('controls').classList.add('hidden');
-$('btn-play').onclick = () => startFight();
+$('btn-play').onclick = () => {
+  $('menu').classList.add('hidden');
+  $('select').classList.remove('hidden');
+  menuSelect.open();
+};
+const menuSelect = initSelect({
+  onChange: () => {
+    refreshMatchup();
+    showMenuPair();
+  },
+  onBack: () => {
+    $('select').classList.add('hidden');
+    $('menu').classList.remove('hidden');
+  },
+  onFight: () => startFight(),
+});
 $('btn-resume').onclick = () => togglePause(false);
 $('btn-pause-controls').onclick = () => $('controls').classList.remove('hidden');
 $('btn-quit').onclick = () => toMenu();
@@ -101,13 +124,14 @@ let touch = null;
 if (touchMode) {
   document.body.classList.add('touch');
   touch = initTouch({
-    onAttack: (id) => game && game.playerAttack(id),
+    onAttack: (slot) => game && game.playerAttack(slot),
+    onRelease: (slot) => game && game.playerRelease(slot),
     onDodge: (dir) => game && game.playerDodge(dir),
     onPause: () => togglePause(),
   });
   $('hint').innerHTML = `<b>COMMANDES</b>
     <div>Joystick (gauche) : droite = avancer, gauche = reculer, haut/bas = tourner</div>
-    <div>Boutons (droite) : frappes · GARDE (maintenir) · ESQUIVE (+ direction)</div>`;
+    <div>Boutons (droite) : frappes (maintenir = coup chargé) · SPÉCIAL · GARDE · ESQUIVE</div>`;
 }
 const merged = { fwd: 0, side: 0, block: false };
 function mergedInput() {
@@ -172,52 +196,87 @@ function createGame() {
   builtQuality = settings.quality;
 }
 
-function startFight() {
+let starting = false;
+async function startFight() {
+  if (starting) return;
+  starting = true;
   audio.init();
   goFullscreen();
-  for (const id of ['pause', 'end', 'break', 'controls', 'menu']) $(id).classList.add('hidden');
+  const { player, enemy } = selectedPair();
+  for (const id of ['pause', 'end', 'break', 'controls', 'menu', 'select']) $(id).classList.add('hidden');
+  try {
+    await loadPair(player, enemy, true);
+  } catch (e) {
+    console.error(e);
+  }
   createGame();
-  hud.setNames(FIGHTERS.player.name, FIGHTERS.ai.name);
+  hud.setNames(game.player.name, game.enemy.name);
+  hud.setMoves(game.player);
+  touch?.setMoves(game.player);
   showHud(true);
   menuMode = false;
   game.paused = false;
   game.startMatch();
+  starting = false;
+}
+
+/** Scène de fond du menu : la paire sélectionnée, en garde. */
+let menuPairTimer = null;
+function showMenuPair() {
+  clearTimeout(menuPairTimer);
+  menuPairTimer = setTimeout(async () => {
+    if (!menuMode || starting) return;
+    const { player, enemy } = selectedPair();
+    await loadPair(player, enemy, false);
+    if (!menuMode || starting) return;
+    createGame();
+    game.startMatch();
+    game.phase = 'menu';
+    game.cam.mode = 'menu';
+  }, 150);
 }
 
 // ------------------------------------------------------------------ modèles 3D
-// Modèles optionnels (voir public/models/LISEZMOI.txt) :
-//   fighter-red.glb / fighter-blue.glb (un par coin) ou fighter.glb (les deux)
-// Sinon : Xbot.glb (mannequin fourni).
+// Un modèle par combattant (public/models/fighters/<fichier>), chargé à la demande
+// puis gardé en mémoire. Xbot.glb sert pour l'arbitre (et de secours).
 const modelErrors = [];
-async function loadTemplates() {
-  const base = `${import.meta.env.BASE_URL}models/`;
-  const loader = new GLTFLoader();
-  // nom réel du fichier (insensible à la casse : « Fighter-Red.GLB » est accepté)
-  const actual = (file) => MODEL_FILES.find((f) => f.toLowerCase() === file.toLowerCase());
-  // essaie nom.glb puis nom.fbx (export Mixamo direct)
-  const tryLoad = async (name) => {
-    for (const ext of ['glb', 'fbx']) {
-      const file = actual(`${name}.${ext}`);
-      if (!file) continue;
-      try {
-        $('loadtext').textContent = `Chargement de ${file}…`;
-        const obj = ext === 'glb' ? (await loader.loadAsync(base + file)).scene : await new FBXLoader().loadAsync(base + file);
-        return prepareTemplate(obj, file);
-      } catch (e) {
-        console.warn(`Modèle ${file} ignoré :`, e.message);
-        modelErrors.push(`${file} : ${e.message}`);
-      }
-    }
-    return null;
+const loader = new GLTFLoader();
+const modelCache = new Map();
+let xbot = null;
+const LEVEL_LABEL = { debutant: 'Débutant', intermediaire: 'Intermédiaire', pro: 'Pro', legende: 'Légende' };
+
+function loadModel(profile, onProgress) {
+  if (!modelCache.has(profile.id)) {
+    const url = `${import.meta.env.BASE_URL}models/fighters/${profile.model}`;
+    modelCache.set(profile.id, loader.loadAsync(url, onProgress).then(
+      (g) => prepareTemplate(g.scene, profile.model),
+      (e) => {
+        console.warn(`Modèle ${profile.model} non chargé :`, e.message);
+        modelErrors.push(`${profile.model} : ${e.message}`);
+        modelCache.delete(profile.id);
+        return xbot;
+      },
+    ));
+  }
+  return modelCache.get(profile.id);
+}
+
+async function loadPair(player, enemy, showLoading) {
+  if (showLoading) {
+    $('loading').classList.remove('hidden');
+    $('loadtext').textContent = `Chargement : ${player.name} contre ${enemy.name}…`;
+    $('loadfill').style.width = '10%';
+  }
+  const prog = {};
+  const onProg = (id) => (e) => {
+    if (!showLoading || !e.total) return;
+    prog[id] = e.loaded / e.total;
+    const v = ((prog[player.id] || 0) + (prog[enemy.id] || 0)) / (player.id === enemy.id ? 1 : 2);
+    $('loadfill').style.width = `${10 + v * 90}%`;
   };
-  $('loadtext').textContent = 'Chargement des combattants…';
-  const xbot = prepareTemplate((await loader.loadAsync(base + 'Xbot.glb', (e) => {
-    if (e.total) $('loadfill').style.width = `${(e.loaded / e.total) * 60}%`;
-  })).scene, 'Xbot');
-  const shared = await tryLoad('fighter');
-  const red = (await tryLoad('fighter-red')) || shared || xbot;
-  const blue = (await tryLoad('fighter-blue')) || shared || xbot;
-  return { red, blue, referee: xbot };
+  const [red, blue] = await Promise.all([loadModel(player, onProg(player.id)), loadModel(enemy, onProg(enemy.id))]);
+  templates = { red, blue, referee: xbot };
+  if (showLoading) $('loading').classList.add('hidden');
 }
 
 // ------------------------------------------------------------------ démarrage
@@ -231,8 +290,14 @@ async function boot() {
   renderer.setSize(innerWidth, innerHeight);
   $('app').appendChild(renderer.domElement);
 
-  templates = await loadTemplates();
-  $('loadfill').style.width = '100%';
+  $('loadtext').textContent = 'Chargement des combattants…';
+  xbot = prepareTemplate((await loader.loadAsync(`${import.meta.env.BASE_URL}models/Xbot.glb`, (e) => {
+    if (e.total) $('loadfill').style.width = `${(e.loaded / e.total) * 40}%`;
+  })).scene, 'Xbot');
+  {
+    const { player, enemy } = selectedPair();
+    await loadPair(player, enemy, false);
+  }
 
   createGame();
   // scène de fond du menu : les combattants en garde
@@ -245,6 +310,7 @@ async function boot() {
   $('version').textContent = `version du ${__BUILD__}` + (modelErrors.length ? ` — modèle non chargé : ${modelErrors.join(' / ')}` : '');
   if (modelErrors.length) $('version').classList.add('err');
   refreshMenu();
+  refreshMatchup();
 
   addEventListener('resize', () => game && game.resize());
 
@@ -259,6 +325,7 @@ async function boot() {
         game.update(dt, { fwd: 0, side: 0, block: false });
       } else {
         game.update(dt, mergedInput());
+        touch?.setSpecialReady(game.player.special >= 100);
       }
     }
     requestAnimationFrame(loop);

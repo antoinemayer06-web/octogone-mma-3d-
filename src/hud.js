@@ -1,3 +1,4 @@
+import { MOVES } from './moves.js';
 // HUD (style diffusion TV) + écrans de pause entre rounds et de fin.
 const $ = (id) => document.getElementById(id);
 
@@ -6,7 +7,7 @@ export class HUD {
     this.el = $('hud');
     this.bars = {};
     for (const p of ['p1', 'p2']) {
-      for (const k of ['head', 'body', 'legs', 'stam']) this.bars[`${p}-${k}`] = $(`${p}-${k}`);
+      for (const k of ['head', 'body', 'legs', 'stam', 'spec']) this.bars[`${p}-${k}`] = $(`${p}-${k}`);
     }
     this.clock = $('hud-clock');
     this.roundEl = $('hud-round');
@@ -34,11 +35,22 @@ export class HUD {
     this.annTimer = setTimeout(() => this.ann.classList.remove('show'), dur * 1000);
   }
 
-  flashText(fighter, text) {
+  /** kind : '' (normal), 'small' (info discrète), 'special' (attaque spéciale) */
+  flashText(fighter, text, kind = '') {
     const el = fighter.isPlayer ? $('flash-left') : $('flash-right');
     el.textContent = text;
-    el.classList.add('show');
-    setTimeout(() => el.classList.remove('show'), 1600);
+    el.className = `flashtext ${fighter.isPlayer ? 'left' : 'right'} ${kind} show`;
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('show'), kind === 'small' ? 900 : 1600);
+  }
+
+  /** Liste des frappes du joueur (touches J K U I L O). */
+  setMoves(f) {
+    const keys = ['J', 'K', 'U', 'I', 'L', 'O'];
+    const el = $('hint-moves');
+    if (!el) return;
+    el.innerHTML = f.moveset.map((id, i) => `<kbd>${keys[i]}</kbd> ${MOVES[id].label.toLowerCase()}`).join(' · ') +
+      `<br><kbd>P</kbd> <b style="color:#ffcf3a">${MOVES[f.specialId].label}</b>`;
   }
 
   showControlsHint(v) {
@@ -52,7 +64,7 @@ export class HUD {
     const pct = Math.max(0, Math.min(100, v));
     const el = this.bars[id];
     el.style.width = pct + '%';
-    if (id.endsWith('stam')) return;
+    if (id.endsWith('stam') || id.endsWith('spec')) return;
     el.style.background = pct > 50 ? 'linear-gradient(#ffd34d,#e8a118)' : pct > 25 ? 'linear-gradient(#ff9a3d,#d9661a)' : 'linear-gradient(#ff4a4a,#b81818)';
   }
 
@@ -64,6 +76,8 @@ export class HUD {
       this.setBar(`${id}-body`, f.hp.body);
       this.setBar(`${id}-legs`, f.hp.legs);
       this.setBar(`${id}-stam`, f.stamina);
+      this.setBar(`${id}-spec`, f.special);
+      this.bars[`${id}-spec`].parentNode.classList.toggle('full', f.special >= 100);
     }
     const c = Math.max(0, Math.ceil(game.clock ?? 0));
     this.clock.textContent = `${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`;

@@ -10,16 +10,9 @@ export function isTouchDevice() {
   return window.matchMedia?.('(pointer: coarse)').matches && navigator.maxTouchPoints > 0;
 }
 
-const BUTTONS = [
-  { id: 'jab', label: 'JAB', sub: 'tête' },
-  { id: 'cross', label: 'CROSS', sub: 'tête' },
-  { id: 'uppercut', label: 'UPPER', sub: 'tête' },
-  { id: 'hook', label: 'CROCHET', sub: 'corps' },
-  { id: 'lowkick', label: 'LOW', sub: 'jambes' },
-  { id: 'highkick', label: 'HIGH', sub: 'tête' },
-];
+import { MOVES } from './moves.js';
 
-export function initTouch({ onAttack, onDodge, onPause }) {
+export function initTouch({ onAttack, onRelease, onDodge, onPause }) {
   const state = { fwd: 0, side: 0, block: false, active: false };
   const root = document.getElementById('touch');
   root.innerHTML = `
@@ -29,9 +22,10 @@ export function initTouch({ onAttack, onDodge, onPause }) {
     </div>
     <div class="t-right">
       <div class="t-strikes">
-        ${BUTTONS.map((b) => `<button class="t-btn t-strike" data-move="${b.id}"><b>${b.label}</b><small>${b.sub}</small></button>`).join('')}
+        ${[0, 1, 2, 3, 4, 5].map((i) => `<button class="t-btn t-strike" data-slot="${i}"><b></b><small></small><u></u></button>`).join('')}
       </div>
       <div class="t-def">
+        <button class="t-btn t-special" id="t-special"><b>SPÉCIAL</b><small></small></button>
         <button class="t-btn t-block" id="t-block"><b>GARDE</b><small>maintenir</small></button>
         <button class="t-btn t-dodge" id="t-dodge"><b>ESQUIVE</b></button>
       </div>
@@ -90,7 +84,8 @@ export function initTouch({ onAttack, onDodge, onPause }) {
     const nx = dx / R;
     const ny = -dy / R;
     state.fwd = Math.abs(nx) > 0.22 ? nx : 0;
-    state.side = Math.abs(ny) > 0.3 ? ny : 0;
+    // déplacement latéral plus léger (on tourne doucement autour de l'adversaire)
+    state.side = Math.abs(ny) > 0.35 ? Math.sign(ny) * Math.min(1, (Math.abs(ny) - 0.35) / 0.65) * 0.8 : 0;
   });
   const end = (e) => {
     if (e.pointerId === stickId) resetStick();
@@ -99,19 +94,52 @@ export function initTouch({ onAttack, onDodge, onPause }) {
   zone.addEventListener('pointercancel', end);
   zone.addEventListener('lostpointercapture', end);
 
-  // --- frappes
+  // --- frappes : appui = frappe, maintien = coup chargé (relâcher pour frapper)
   for (const btn of root.querySelectorAll('.t-strike')) {
+    const slot = Number(btn.dataset.slot);
+    let pid = null;
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      pid = e.pointerId;
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch (err) {
+        /* ignore */
+      }
       btn.classList.add('down');
       vibrate(12);
-      onAttack(btn.dataset.move);
+      onAttack(slot);
     });
-    const up = () => btn.classList.remove('down');
+    const up = (e) => {
+      if (e.pointerId !== pid) return;
+      pid = null;
+      btn.classList.remove('down');
+      onRelease?.(slot);
+    };
     btn.addEventListener('pointerup', up);
     btn.addEventListener('pointercancel', up);
-    btn.addEventListener('pointerleave', up);
+    btn.addEventListener('lostpointercapture', up);
   }
+  const special = document.getElementById('t-special');
+  special.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    vibrate(30);
+    special.classList.add('down');
+    onAttack('special');
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) special.addEventListener(ev, () => special.classList.remove('down'));
+
+  /** Étiquettes des boutons selon les frappes du combattant. */
+  state.setMoves = (f) => {
+    root.querySelectorAll('.t-strike').forEach((btn, i) => {
+      const m = MOVES[f.moveset[i]];
+      btn.querySelector('b').textContent = m.short;
+      btn.querySelector('small').textContent = m.zoneLabel;
+    });
+    special.querySelector('small').textContent = MOVES[f.specialId].short.toLowerCase();
+  };
+  /** Bouton SPÉCIAL allumé quand la jauge est pleine. */
+  state.setSpecialReady = (v) => special.classList.toggle('ready', v);
 
   // --- garde (maintenue)
   const block = document.getElementById('t-block');
@@ -141,8 +169,8 @@ export function initTouch({ onAttack, onDodge, onPause }) {
     dodge.classList.add('down');
     let dir = 'slip';
     if (state.fwd < -0.3) dir = 'back';
-    else if (state.side > 0.3) dir = 'left';
-    else if (state.side < -0.3) dir = 'right';
+    else if (state.side > 0.05) dir = 'left';
+    else if (state.side < -0.05) dir = 'right';
     onDodge(dir);
   });
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) dodge.addEventListener(ev, () => dodge.classList.remove('down'));
