@@ -12,7 +12,6 @@ export class HUD {
     this.clock = $('hud-clock');
     this.roundEl = $('hud-round');
     this.ann = $('announce');
-    this.hint = $('hint');
     this.fps = $('fps');
     this.frames = 0;
     this.fpsTime = 0;
@@ -44,20 +43,13 @@ export class HUD {
     el._t = setTimeout(() => el.classList.remove('show'), kind === 'small' ? 900 : 1600);
   }
 
-  /** Liste des frappes du joueur (touches J K U I L O). */
+  /** Frappes du joueur (touches J K U I L O), affichées dans l'écran « Contrôles » (plus d'aide à l'écran en combat). */
   setMoves(f) {
     const keys = ['J', 'K', 'U', 'I', 'L', 'O'];
-    const el = $('hint-moves');
+    const el = $('controls-moves');
     if (!el) return;
-    el.innerHTML = f.moveset.map((id, i) => `<kbd>${keys[i]}</kbd> ${MOVES[id].label.toLowerCase()}`).join(' · ') +
-      `<br><kbd>P</kbd> <b style="color:#ffcf3a">${MOVES[f.specialId].label}</b>`;
-  }
-
-  showControlsHint(v) {
-    clearTimeout(this.hintTimer);
-    this.hint.classList.toggle('hidden', !v);
-    this.hint.classList.remove('fade');
-    if (v) this.hintTimer = setTimeout(() => this.hint.classList.add('fade'), 9000);
+    el.innerHTML = ' : ' + f.moveset.map((id, i) => `<kbd>${keys[i]}</kbd> ${MOVES[id].label.toLowerCase()}`).join(' · ') +
+      (f.specialId ? ` · <kbd>P</kbd> <b style="color:#ffcf3a">${MOVES[f.specialId].label}</b>` : '');
   }
 
   setBar(id, v) {

@@ -21,6 +21,11 @@ const _m2 = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _pq = new THREE.Quaternion();
 const _t = new THREE.Vector3();
+const _np = new THREE.Vector3();
+const _ax = new THREE.Vector3();
+// déplacement max. (m) du coude / genou d'une image à l'autre quand le plan du membre tourne
+// (évite les retournements brusques ; un membre très plié tourne donc moins vite)
+const MAX_BEND_MOVE = 0.06;
 
 export function setWorldQuat(bone, qWorld) {
   bone.parent.getWorldQuaternion(_pq);
@@ -60,11 +65,40 @@ export function solveTwoBone(chain, target, poleDir, rootQ) {
   d = THREE.MathUtils.clamp(d, Math.abs(l1 - l2) + 0.02, (l1 + l2) * 0.9995);
   // direction du pôle orthogonale à l'axe
   _n.copy(poleDir).addScaledVector(_dir, -poleDir.dot(_dir));
+  const pl = _n.length() / Math.max(1e-6, poleDir.length()); // sinus de l'angle pôle / membre
   if (_n.lengthSq() < 1e-8) {
     _n.set(0, -1, 0).addScaledVector(_dir, -_dir.y);
     if (_n.lengthSq() < 1e-8) _n.set(1, 0, 0);
   }
   _n.normalize();
+  // pôle presque dans l'axe du membre (poing près de l'épaule, épaule qui tourne...) : sa direction
+  // devient instable et le coude « saute » d'un côté à l'autre. On garde alors le pli précédent.
+  if (chain.lastN && pl < 0.55) {
+    _np.copy(chain.lastN).addScaledVector(_dir, -chain.lastN.dot(_dir));
+    if (_np.lengthSq() > 1e-6) {
+      const u = 1 - pl / 0.55;
+      const w = u * u * (3 - 2 * u);
+      _n.multiplyScalar(1 - w).addScaledVector(_np.normalize(), w);
+      if (_n.lengthSq() < 1e-8) _n.copy(_np);
+      _n.normalize();
+    }
+  }
+  if (chain.lastN) {
+    // le coude ne peut pas changer de côté d'un coup : il tourne autour du membre, vite mais progressivement
+    _np.copy(chain.lastN).addScaledVector(_dir, -chain.lastN.dot(_dir));
+    if (_np.lengthSq() > 1e-6) {
+      _np.normalize();
+      const ang = Math.acos(THREE.MathUtils.clamp(_np.dot(_n), -1, 1));
+      const a0 = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+      const h0 = Math.sqrt(Math.max(0, l1 * l1 - a0 * a0));
+      const maxTurn = THREE.MathUtils.clamp(MAX_BEND_MOVE / Math.max(h0, 0.05), 0.1, 0.35);
+      if (ang > maxTurn) {
+        const sgn = _ax.crossVectors(_np, _n).dot(_dir) >= 0 ? 1 : -1;
+        _n.copy(_np).applyAxisAngle(_dir, sgn * maxTurn);
+      }
+    }
+  }
+  (chain.lastN || (chain.lastN = new THREE.Vector3())).copy(_n);
   const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
   const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
   _elbow.copy(_A).addScaledVector(_dir, a).addScaledVector(_n, h);

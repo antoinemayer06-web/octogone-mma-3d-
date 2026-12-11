@@ -49,7 +49,7 @@ export const ORDER = {
 // Constantes du match
 export const ROUND_TIME = Number(params.get('roundtime')) || 120; // secondes
 export const ROUNDS = 3;
-export const BREAK_TIME = 10;
+export const BREAK_TIME = 6;
 
 // Dimensions de l'octogone (mètres)
 export const CAGE_APOTHEM = 4.4; // distance centre -> milieu d'un côté

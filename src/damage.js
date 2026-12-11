@@ -94,7 +94,9 @@ export function createFighterMaterial(colors, dmgTexture, base = null, recolorSh
         if (uImpact.w > 0.0) {
           vec3 dI = position - uImpact.xyz;
           float wI = exp(-dot(dI, dI) / uImpactR);
-          float wave = uImpact.w * exp(-uImpactT * 6.0) * cos(uImpactT * 32.0);
+          // un seul enfoncement bref qui revient en douceur (plus d'effet « gelée »)
+          float xI = uImpactT * 26.0;
+          float wave = uImpact.w * xI * exp(1.0 - xI);
           transformed -= uImpactN * wI * wave;
         }
         #endif`,

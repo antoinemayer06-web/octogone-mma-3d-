@@ -4,31 +4,31 @@ import { MOVES } from './moves.js';
 // IA : machine à états (approche, tourne, attaque en combinaisons, défend,
 // recule quand fatiguée, presse quand l'adversaire est sonné). Elle n'utilise
 // que les frappes de son combattant ; plus le niveau est haut, plus elle
-// réagit vite, pare, contre, feinte, et choisit ses coups intelligemment
+// réagit vite, pare, contre, et choisit ses coups intelligemment
 // (œil gonflé, jambe abîmée, adversaire fatigué...).
-// Rythme réaliste : entre deux attaques, l'IA mesure la distance, tourne et feinte.
+// Rythme vif : entre deux attaques, l'IA souffle brièvement, tourne et revient.
 // ---------------------------------------------------------------------------
 
 const LEVELS = {
   easy: {
-    reaction: 0.5, block: 0.22, dodge: 0.05, parry: 0, counter: 0.15, aggression: 0.34, comboMax: 2,
-    think: [0.8, 1.6], rest: [3.0, 5.0], rangeErr: 0.22, kickRate: 0.25, charge: 0.04, special: 0.25, feint: 0, iq: 0,
+    reaction: 0.45, block: 0.22, dodge: 0.05, parry: 0, counter: 0.15, aggression: 0.4, comboMax: 2,
+    think: [0.6, 1.2], rest: [1.6, 2.8], rangeErr: 0.2, kickRate: 0.25, charge: 0.04, special: 0.25, iq: 0,
   },
   normal: {
-    reaction: 0.3, block: 0.45, dodge: 0.12, parry: 0.05, counter: 0.35, aggression: 0.42, comboMax: 3,
-    think: [0.6, 1.2], rest: [2.6, 4.4], rangeErr: 0.12, kickRate: 0.35, charge: 0.07, special: 0.5, feint: 0.08, iq: 0.3,
+    reaction: 0.28, block: 0.45, dodge: 0.12, parry: 0.05, counter: 0.35, aggression: 0.48, comboMax: 3,
+    think: [0.45, 0.9], rest: [1.1, 2.1], rangeErr: 0.12, kickRate: 0.35, charge: 0.07, special: 0.5, iq: 0.3,
   },
   confirmed: {
-    reaction: 0.24, block: 0.52, dodge: 0.16, parry: 0.1, counter: 0.48, aggression: 0.46, comboMax: 3,
-    think: [0.5, 1.05], rest: [2.4, 4.1], rangeErr: 0.09, kickRate: 0.38, charge: 0.09, special: 0.65, feint: 0.12, iq: 0.55,
+    reaction: 0.22, block: 0.52, dodge: 0.16, parry: 0.1, counter: 0.48, aggression: 0.52, comboMax: 3,
+    think: [0.38, 0.8], rest: [0.95, 1.8], rangeErr: 0.09, kickRate: 0.38, charge: 0.09, special: 0.65, iq: 0.55,
   },
   hard: {
-    reaction: 0.18, block: 0.58, dodge: 0.2, parry: 0.15, counter: 0.6, aggression: 0.5, comboMax: 4,
-    think: [0.4, 0.9], rest: [2.4, 4.0], rangeErr: 0.06, kickRate: 0.4, charge: 0.11, special: 0.8, feint: 0.16, iq: 0.8,
+    reaction: 0.17, block: 0.58, dodge: 0.2, parry: 0.15, counter: 0.6, aggression: 0.56, comboMax: 4,
+    think: [0.3, 0.65], rest: [0.85, 1.6], rangeErr: 0.06, kickRate: 0.4, charge: 0.11, special: 0.8, iq: 0.8,
   },
   legend: {
-    reaction: 0.12, block: 0.62, dodge: 0.26, parry: 0.3, counter: 0.85, aggression: 0.55, comboMax: 4,
-    think: [0.3, 0.7], rest: [2.3, 3.9], rangeErr: 0.03, kickRate: 0.45, charge: 0.13, special: 1, feint: 0.22, iq: 1,
+    reaction: 0.12, block: 0.62, dodge: 0.26, parry: 0.3, counter: 0.85, aggression: 0.6, comboMax: 4,
+    think: [0.25, 0.55], rest: [0.75, 1.4], rangeErr: 0.03, kickRate: 0.45, charge: 0.13, special: 1, iq: 1,
   },
 };
 
@@ -91,7 +91,6 @@ export class AIController {
     this.rangeNoise = 0;
     this.chargeTimer = 0;
     this.restUntil = 0;
-    this.feintTimer = rand(1, 3);
   }
 
   distance() {
@@ -143,7 +142,7 @@ export class AIController {
     this.thinkTimer -= dt;
     const now = f.game.time;
 
-    // --- réaction aux attaques adverses (les feintes trompent aussi l'IA)
+    // --- réaction aux attaques adverses
     if (o.state === 'attack' && o.attack && o.attack.serial !== this.lastOppSerial) {
       this.lastOppSerial = o.attack.serial;
       const r = Math.random();
@@ -245,16 +244,6 @@ export class AIController {
         else if (d > this.desiredRange + 0.25) inp.fwd = 0.6;
         inp.side = this.circleDir * 0.6;
         if (Math.random() < dt * 0.4) this.circleDir *= -1;
-        // feinte : on amorce un coup pour faire réagir l'adversaire
-        this.feintTimer -= dt;
-        if (lv.feint > 0 && this.feintTimer <= 0 && f.state === 'idle' && d < 1.75) {
-          this.feintTimer = rand(1.2, 3.5);
-          if (Math.random() < lv.feint * 2.5) {
-            const opts = f.moveset.filter((m) => !MOVES[m]?.special);
-            f.requestFeint(Math.random() < 0.6 && opts.includes('jab') ? 'jab' : opts[Math.floor(Math.random() * opts.length)]);
-            inp.fwd = 1;
-          }
-        }
         if (d < 1.2 && Math.random() < lv.block * 0.03) this.blockHold = 0.4;
         break;
       }
@@ -320,7 +309,7 @@ export class AIController {
     let aggr = lv.aggression + (o.stamina < 30 ? 0.15 : 0) - (f.hp.head < 40 ? 0.15 : 0);
     if (d < 1.15) aggr += 0.1;
     // pause entre deux attaques (sauf si l'adversaire est en difficulté)
-    if (now < this.restUntil && !this.oppHurt()) aggr *= 0.15;
+    if (now < this.restUntil && !this.oppHurt()) aggr *= 0.2;
     if (r < aggr) {
       this.mode = 'approach';
       this.combo = this.pickCombo(false);
@@ -329,7 +318,7 @@ export class AIController {
       this.retreatTime = 0.8;
     } else {
       this.mode = 'circle';
-      this.desiredRange = 1.25 + Math.random() * 0.35;
+      this.desiredRange = 1.2 + Math.random() * 0.3;
       if (Math.random() < 0.4) this.circleDir *= -1;
     }
     this.modeTime = 0;

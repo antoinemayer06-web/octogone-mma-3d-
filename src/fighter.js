@@ -20,6 +20,9 @@ const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2)
 const easeIn = (t) => t * t * (0.4 + 0.6 * t);
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 const smooth = (t) => t * t * (3 - 2 * t);
+// accélération d'une frappe : part de l'arrêt, finit à 1,5 fois la vitesse moyenne (avant : 2,6 fois,
+// le poing ou le pied « sautait » sur la cible à la dernière image)
+const easeStrike = (t) => t * t * (1.5 - 0.5 * t);
 function dampAngle(a, b, k, dt) {
   let d = b - a;
   while (d > Math.PI) d -= Math.PI * 2;
@@ -308,7 +311,7 @@ export class Fighter {
   }
 
   staminaFactor() {
-    return 0.62 + 0.38 * clamp(this.stamina / 40, 0, 1);
+    return 0.75 + 0.25 * clamp(this.stamina / 40, 0, 1);
   }
 
   legFactor() {
@@ -339,7 +342,14 @@ export class Fighter {
       this.root.localToWorld(f.planted);
       f.pos.copy(f.planted);
       f.stepping = false;
+      f.kicking = false;
+      f.poleS = null;
+      f.qS = null;
+      f.heelS = undefined;
+      f.chain.lastN = null;
     }
+    this.armL.lastN = null;
+    this.armR.lastN = null;
     this.moveVel.set(0, 0, 0);
     this.knockVel.set(0, 0, 0);
   }
@@ -361,17 +371,6 @@ export class Fighter {
     }
   }
 
-  /**
-   * Feinte : on amorce une frappe puis on l'arrête net. L'adversaire réagit pour rien
-   * (garde, esquive) et s'ouvre. Joueur : garder la garde en frappant.
-   */
-  requestFeint(id) {
-    const m = MOVES[id];
-    if (this.state !== 'idle' || !m || m.special || this.stamina < 3) return false;
-    this.startAttack(id, false, true);
-    return true;
-  }
-
   /** Attaque spéciale : seulement quand la jauge est pleine. */
   requestSpecial() {
     if (!this.specialId || this.special < 100) return false;
@@ -384,17 +383,39 @@ export class Fighter {
     return 0.6;
   }
 
-  /** Part de la récupération sautée lors d'un enchaînement : plus on a d'énergie, plus on enchaîne vite. */
-  chainPoint() {
-    const e = clamp(this.stamina / 70, 0, 1);
-    return lerp(0.6, 0.06, e * clamp(this.attr.speed, 0.8, 1.2));
+  /**
+   * Moment (part de la récupération du coup en cours) où la frappe suivante peut partir.
+   * L'autre main part presque tout de suite (une-deux) ; le même bras doit d'abord revenir
+   * à moitié ; après un coup de pied ou un genou, le pied doit redescendre. Fatigué : plus tard.
+   */
+  chainPoint(prev, next) {
+    const tired = 1 - clamp(this.stamina / 60, 0, 1);
+    const leg = (m) => m.kind === 'kick' || m.kind === 'knee';
+    let c;
+    if (prev.special) c = 0.6; // attaque spéciale (saut, rotation) : on se réceptionne d'abord
+    else if (leg(prev)) c = 0.72;
+    else if (next && leg(next)) c = 0.35;
+    else if (next && next.limb === prev.limb) c = 0.5;
+    else c = 0.12;
+    return clamp(c + tired * 0.25 - (clamp(this.attr.speed, 0.8, 1.25) - 1) * 0.3, 0, 1);
   }
 
-  startAttack(id, fromFlurry = false, feint = false) {
+  /** Pas d'appui : le pied avant avance avec le coup (le pied arrière suit ensuite). */
+  stepIn(dist, dur) {
+    const f = this.feet[0];
+    const fwd = _si1.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    const to = this.root.localToWorld(_si2.copy(f.stance).setY(this.ankleH)).addScaledVector(fwd, dist).setY(this.ankleH);
+    f.from.copy(f.pos);
+    f.to.copy(to);
+    f.stepping = true;
+    f.t = 0;
+    f.dur = clamp(dur, 0.1, 0.32);
+    f.lift = 0.03;
+  }
+
+  startAttack(id, fromFlurry = false) {
     const m = MOVES[id];
     if (!m) return;
-    // le joueur feinte en frappant garde levée (comme le modificateur de feinte des jeux de combat)
-    if (this.isPlayer && !this.game.demo && !fromFlurry && !m.special && this.input.block) feint = true;
     if (m.special && !fromFlurry) {
       if (this.special < 100) return;
       this.special = 0;
@@ -413,7 +434,7 @@ export class Fighter {
     // il coûte plus cher et fait moins mal
     const fat = fl ? 0 : this.moveFatigue[id] || 0;
     const over = Math.max(0, fat - 1.5);
-    if (!fl && !feint) this.moveFatigue[id] = fat + 1;
+    if (!fl) this.moveFatigue[id] = fat + 1;
     // un œil gonflé gêne la précision
     const blind = Math.max(this.damageMap.eyePenalty(1), this.damageMap.eyePenalty(-1));
     this.attack = {
@@ -422,25 +443,23 @@ export class Fighter {
       hitDone: false, power: this.staminaFactor() * this.attr.power * (fl ? this.flurry.power : 1),
       serial: ++this.attackSerial, footStart: null, target: new THREE.Vector3(), result: null,
       lunge: m.lunge, charge: 0, charging: false,
-      canCharge: !m.special && !fl, special: !!m.special || !!fl,
+      canCharge: !m.special && !fl, special: !!m.special || !!fl, chargeOpen: this.holdIds.has(id),
       counter: this.game.time < this.counterUntil,
-      repK: 1 / (1 + 0.14 * over), accK: 1 - 0.15 * blind, whiff: false, feint,
+      repK: 1 / (1 + 0.14 * over), accK: 1 - 0.15 * blind, whiff: false,
     };
     if (this.opponent) {
       const o = this.opponent.root.position;
       const d = Math.hypot(o.x - this.root.position.x, o.z - this.root.position.z);
-      // aimantation : le coup avance pour toucher si l'adversaire est un peu loin
-      this.attack.lunge = m.lunge + THREE.MathUtils.clamp(d - m.ideal - m.lunge, 0, m.special ? 0.6 : 0.4);
-      this.attack.lungeMax = m.lunge + (m.special ? 0.6 : 0.3);
-      this.attack.lungeUsed = 0;
-    }
-    if (feint) {
-      // une feinte coûte peu et ne compte pas comme une frappe
-      this.stamina = Math.max(0, this.stamina - 2);
-      this.stats.feints = (this.stats.feints || 0) + 1;
-      this.setState('attack');
-      this.blocking = false;
-      return;
+      // aimantation : le coup avance pour toucher si l'adversaire est un peu loin (pas d'appui).
+      // Coups de pied : presque pas (il faut être à la bonne distance).
+      const A = this.attack;
+      const magnet = m.special ? 0.6 : m.kind === 'kick' ? 0.14 : m.kind === 'knee' ? 0.3 : 0.42;
+      A.lunge = Math.min(m.special ? 1.2 : 0.5, m.lunge + clamp(d - m.ideal - m.lunge, 0, magnet));
+      A.lungeUsed = 0;
+      // grand pas : le coup part un peu moins vite (le pas se voit, pas de glissade)
+      if (A.lunge > 0.15) A.s *= 1 + (A.lunge - 0.15) * 1.2;
+      const stepLen = Math.min(A.lunge, Math.max(0, d - m.ideal * 0.92));
+      if ((m.kind === 'punch' || m.kind === 'elbow') && stepLen > 0.12) this.stepIn(stepLen, A.s + A.a * 0.5);
     }
     this.stamina = Math.max(0, this.stamina - (fl ? 1 : (m.stamina * (1 + 0.1 * over)) / this.attr.cardio));
     this.lastAttackTime = this.game.time;
@@ -474,7 +493,7 @@ export class Fighter {
     a.whiff = true;
     const big = a.m.kind === 'kick' || a.charge > 0.12 || a.special;
     this.stamina = Math.max(0, this.stamina - a.m.stamina * (big ? 0.6 : 0.35));
-    a.r *= big ? 1.35 : 1.15;
+    a.r *= big ? 1.2 : 1.05;
     this.stats.missed = (this.stats.missed || 0) + 1;
   }
 
@@ -499,8 +518,8 @@ export class Fighter {
     if (this.stamina < 6) return;
     this.dodgeBuffer = null;
     this.stamina -= 7;
-    this.dodge = { dir, t: 0, dur: 0.42 };
-    this.dodgeCooldown = 0.6;
+    this.dodge = { dir, t: 0, dur: 0.36 };
+    this.dodgeCooldown = 0.45;
     this.setState('dodge');
   }
 
@@ -514,7 +533,7 @@ export class Fighter {
    */
   applyHitReaction(zone, moveId, power, blocked, fromSide = 0) {
     const r = this.react;
-    const k = blocked ? 0.35 : 1;
+    const k = blocked ? 0.4 : 1.15;
     const side = fromSide || (Math.random() < 0.5 ? 1 : -1);
     const p = power * k;
     if (zone === 'head') {
@@ -600,17 +619,13 @@ export class Fighter {
       case 'attack': {
         const a = this.attack;
         a.t += dt;
-        // feinte : le geste s'arrête à mi-armé et revient en garde
-        if (!a.feint && this.isPlayer && !this.game.demo && !a.special && a.t < a.s * 0.45 && this.input.block && !a.charging) a.feint = true;
-        if (a.feint && a.t >= a.s * 0.5) {
-          this.attack = null;
-          this.setState('idle');
-          break;
-        }
         // charge : tant que la touche est maintenue, le coup reste armé et gagne en puissance
         const ext0 = a.s * 0.45;
         a.charging = false;
-        if (a.canCharge && a.t >= ext0 && a.charge < Fighter.MAX_CHARGE && this.holdIds.has(a.id) && this.stamina > 3) {
+        // la charge ne vaut que pour l'appui qui a lancé ce coup : relâcher (ou retaper la touche
+        // pendant le coup) ne fait jamais revenir le bras en arrière
+        if (!this.holdIds.has(a.id) || a.t > ext0 + 0.034) a.chargeOpen = a.chargeOpen && a.charge > 0 && this.holdIds.has(a.id);
+        if (a.canCharge && a.chargeOpen && a.t >= ext0 && a.charge < Fighter.MAX_CHARGE && this.stamina > 3) {
           a.t = ext0;
           a.charge += dt;
           a.charging = true;
@@ -630,7 +645,7 @@ export class Fighter {
         }
         // enchaînement : une frappe pressée pendant ce coup part plus ou moins tôt selon l'énergie
         const b = this.buffer[0];
-        if (b && b.during === a.serial && a.t >= a.s + a.a + a.r * this.chainPoint()) {
+        if (b && b.during === a.serial && a.t >= a.s + a.a + a.r * this.chainPoint(a.m, MOVES[b.id])) {
           this.buffer.shift();
           this.setState('idle');
           this.startAttack(b.id);
@@ -645,7 +660,7 @@ export class Fighter {
         break;
       case 'dodge':
         this.dodge.t += dt;
-        this.invuln = this.dodge.t > 0.03 && this.dodge.t < 0.34;
+        this.invuln = this.dodge.t > 0.03 && this.dodge.t < 0.3;
         if (this.dodge.t >= this.dodge.dur) {
           this.invuln = false;
           this.dodge = null;
@@ -777,18 +792,18 @@ export class Fighter {
       s /= len;
     }
     // déplacements réalistes : pas de course dans la cage, pas chassés courts
-    let speed = (f > 0.1 ? 1.25 : 1.1) * this.legFactor() * (0.75 + 0.25 * this.staminaFactor());
-    const sideK = 0.55; // déplacement latéral plus léger
+    let speed = (f > 0.1 ? 1.7 : 1.45) * this.legFactor() * (0.8 + 0.2 * this.staminaFactor());
+    const sideK = 0.72; // déplacement latéral un peu plus court
     let mult = 1;
     switch (this.state) {
-      case 'attack': mult = 0.2; break;
-      case 'hit': mult = 0.2; break;
+      case 'attack': mult = 0.25; break;
+      case 'hit': mult = 0.3; break;
       case 'stunned': mult = 0.4; break;
       case 'dodge': case 'down': case 'ko': case 'getup': case 'collapse': mult = 0; break;
       default: mult = this.blocking ? 0.5 : 1;
     }
     // chaque pas pousse le corps (appui puis glissé) au lieu d'un déplacement continu de patineur
-    const pulse = 0.82 + 0.36 * this.stepPulse;
+    const pulse = 0.9 + 0.2 * this.stepPulse;
     const desired = _v3.set(0, 0, 0).addScaledVector(fwd, f * speed * mult * pulse).addScaledVector(left, s * speed * sideK * mult * pulse);
     // tourner autour de l'adversaire : on garde la même distance (arc de cercle, pas une tangente)
     if (opp && Math.abs(s) > 0.05 && mult > 0) {
@@ -801,7 +816,7 @@ export class Fighter {
       desired.addScaledVector(left, Math.sin(this.t * 2.3) * 0.5).addScaledVector(fwd, Math.sin(this.t * 1.3) * 0.3);
     }
     // inertie : départ explosif, arrêt net (appuis plantés), comme un vrai combattant
-    const accel = desired.lengthSq() > this.moveVel.lengthSq() ? 9 : 11;
+    const accel = desired.lengthSq() > this.moveVel.lengthSq() ? 14 : 16;
     this.moveVel.x = damp(this.moveVel.x, desired.x, accel, dt);
     this.moveVel.z = damp(this.moveVel.z, desired.z, accel, dt);
     if (f > 0.3 && mult > 0) this.stats.forwardTime += dt;
@@ -810,24 +825,34 @@ export class Fighter {
     // élan des frappes / esquives
     if (this.state === 'attack') {
       const a = this.attack;
-      const ext0 = a.s * 0.45;
-      if (a.t > ext0 && a.t < a.s + a.a && this.opponent) {
-        // le pas d'appui suit l'adversaire : on avance juste ce qu'il faut pour toucher
+      if (a.lunge > 0 && a.t < a.s + a.a && this.opponent) {
+        // le pas d'appui suit l'adversaire : on avance juste ce qu'il faut pour toucher,
+        // avec une vitesse douce (le pied avant fait le pas, voir stepIn)
         const o = this.opponent.root.position;
         const d = Math.hypot(o.x - root.position.x, o.z - root.position.z);
         const need = Math.max(0, d - a.m.ideal * 0.92);
-        const rate = (Math.max(a.lunge, 0.25) / (a.s - ext0 + a.a)) * 1.3;
-        const step = Math.min(rate * dt, need, Math.max(0, a.lungeMax - a.lungeUsed));
+        const want = a.lunge * smooth(clamp(a.t / (a.s + a.a * 0.5), 0, 1));
+        const step = clamp(want - a.lungeUsed, 0, need);
         a.lungeUsed += step;
         root.position.addScaledVector(fwd, step);
+        // coup de pied / genou : le pied d'appui glisse avec le corps (petit pas chassé)
+        if (step > 0 && (a.m.kind === 'kick' || a.m.kind === 'knee')) {
+          const sf = this.feet[0];
+          sf.planted.addScaledVector(fwd, step);
+          sf.pos.addScaledVector(fwd, step);
+          if (sf.stepping) {
+            sf.from.addScaledVector(fwd, step);
+            sf.to.addScaledVector(fwd, step);
+          }
+        }
       }
     }
     if (this.state === 'dodge') {
       const d = this.dodge;
       const sp = d.t < d.dur * 0.6 ? 1 : 0.2;
-      if (d.dir === 'back') root.position.addScaledVector(fwd, -1.5 * sp * dt);
-      else if (d.dir === 'left') root.position.addScaledVector(left, 0.9 * sp * dt);
-      else if (d.dir === 'right') root.position.addScaledVector(left, -0.9 * sp * dt);
+      if (d.dir === 'back') root.position.addScaledVector(fwd, -1.75 * sp * dt);
+      else if (d.dir === 'left') root.position.addScaledVector(left, 1.05 * sp * dt);
+      else if (d.dir === 'right') root.position.addScaledVector(left, -1.05 * sp * dt);
     }
     root.position.addScaledVector(this.moveVel, dt).addScaledVector(this.knockVel, dt);
     this.knockVel.multiplyScalar(Math.exp(-6 * dt));
@@ -841,11 +866,11 @@ export class Fighter {
       r[v] += a * dt;
       r[x] += r[v] * dt;
     };
-    spring('pitch', 'vpitch', 140, 13);
-    spring('yaw', 'vyaw', 140, 13);
-    spring('roll', 'vroll', 120, 12);
-    spring('fold', 'vfold', 110, 12);
-    spring('buckle', 'vbuckle', 100, 11);
+    spring('pitch', 'vpitch', 140, 19);
+    spring('yaw', 'vyaw', 140, 19);
+    spring('roll', 'vroll', 120, 17);
+    spring('fold', 'vfold', 110, 16);
+    spring('buckle', 'vbuckle', 100, 15);
   }
 
   // ------------------------------------------------------------------ zones de frappe
@@ -938,6 +963,13 @@ export class Fighter {
     const B = this.bones;
     const P = this.p;
     const st = this.state;
+    if (st === 'attack' && this._blendSerial !== this.attack.serial) {
+      // nouveau coup (enchaînement compris) : on part de la pose actuelle, sans saut
+      this._blendSerial = this.attack.serial;
+      const F = this.pFrom || (this.pFrom = {});
+      for (const key of P_SCALARS) F[key] = P[key];
+      for (const key of P_VECTORS) (F[key] || (F[key] = new THREE.Vector3())).copy(P[key]);
+    }
     const fatigue = 1 - clamp(this.stamina / 35, 0, 1);
 
     // --- cibles de base
@@ -1060,7 +1092,8 @@ export class Fighter {
       if (res.poleR) poleR.copy(res.poleR);
       kickFoot = res.foot;
       kickRes = res;
-      this.airY = res.air;
+      // saut (superman, genou volant) : on monte vite et on retombe en douceur, même si un coup s'enchaîne
+      this.airY = res.air >= this.airY ? res.air : damp(this.airY, res.air, 22, dt);
     } else if (st === 'collapse') {
       // les jambes lâchent, le corps bascule dans le sens du coup
       const c = this.collapse;
@@ -1089,7 +1122,12 @@ export class Fighter {
     }
 
     if (st !== 'attack') {
-      this.yawOffset = 0;
+      // fin (ou interruption) d'un coup retourné : le corps finit de tourner en douceur
+      if (this.yawOffset) {
+        const tgt = this.yawOffset < -Math.PI ? -Math.PI * 2 : 0;
+        this.yawOffset = damp(this.yawOffset, tgt, 12, dt);
+        if (Math.abs(this.yawOffset - tgt) < 0.01) this.yawOffset = 0;
+      }
       this.airY = damp(this.airY, 0, 20, dt);
     }
     if (st === 'stunned' || st === 'collapse' || st === 'getup' || st === 'dodge') {
@@ -1135,6 +1173,17 @@ export class Fighter {
     dampVec(P.handR, handR, khr, dt);
     dampVec(P.poleL, poleL, k, dt);
     dampVec(P.poleR, poleR, k, dt);
+    // début d'un coup : fondu depuis la pose de départ (fin du coup précédent, garde...)
+    if (st === 'attack') {
+      const a = this.attack;
+      const bd = Math.min(a.s * 0.45, clamp(a.s * 0.6, 0.05, 0.1));
+      if (a.t < bd) {
+        const w = smooth(clamp(a.t / bd, 0, 1));
+        const F = this.pFrom;
+        for (const key of P_SCALARS) P[key] = F[key] + (P[key] - F[key]) * w;
+        for (const key of P_VECTORS) P[key].lerpVectors(F[key], P[key], w);
+      }
+    }
 
     // --- application au squelette
     const rootQ = this.root.quaternion;
@@ -1160,7 +1209,8 @@ export class Fighter {
     B.RightHand.quaternion.copy(this.rest.localQ.get(B.RightHand));
 
     // tête : regarde l'adversaire
-    _q2.setFromAxisAngle(_yAxis, this.yaw + this.yawOffset * 0.7 + P.headYaw);
+    const spinU = clamp(-this.yawOffset, 0, Math.PI * 2);
+    _q2.setFromAxisAngle(_yAxis, this.yaw + this.yawOffset - 0.3 * Math.min(spinU, Math.PI * 2 - spinU) + P.headYaw);
     _q1.setFromEuler(_e.set(P.headPitch, 0, P.headRoll, 'YXZ'));
     _q2.multiply(_q1);
     _q1.copy(this.root.quaternion).multiply(Rc).slerp(_q2, 0.5);
@@ -1176,12 +1226,18 @@ export class Fighter {
       const custom = kick && kickRes && kickRes.footPole;
       // pivot sur l'avant-pied (frappes) et talon levé : la cheville monte, la pointe reste au sol
       const piv = kick ? 0 : f.side > 0 ? P.pivotL : P.pivotR;
-      const heel = kick || f.stepping ? 0 : clamp(f.side > 0 ? P.heelL : P.heelR, 0, 1);
+      // talon levé lissé par pied (avant : il retombait d'un coup au début de chaque pas -> genou qui tremble)
+      const heelT = kick ? 0 : clamp(f.side > 0 ? P.heelL : P.heelR, 0, 1);
+      f.heelS = f.heelS === undefined ? heelT : damp(f.heelS, heelT, 18, dt);
+      const heel = f.heelS;
       const pole = custom ? _v3.copy(kickRes.footPole) : _v3.set(f.side * 0.25, kick ? 0.6 : 0, 1);
       _q1.setFromAxisAngle(_yAxis, ry + (kick && !custom ? 0.6 : custom && kickRes.footPoleAbs ? 0 : f.yaw * 0.5 + piv * 0.7));
       pole.applyQuaternion(_q1);
+      if (!f.poleS) f.poleS = pole.clone();
+      dampVec(f.poleS, pole, 22, dt);
+      if (f.poleS.lengthSq() < 0.05) f.poleS.copy(pole);
       const tgt = heel > 0.001 ? _ft.copy(f.pos).setY(f.pos.y + heel * 0.06) : f.pos;
-      solveTwoBone(f.chain, tgt, pole, rootQ);
+      solveTwoBone(f.chain, tgt, _lp.copy(f.poleS), rootQ);
       if (custom) {
         _q2.setFromAxisAngle(_yAxis, ry + kickRes.footYaw);
         _q2.multiply(_q1.setFromAxisAngle(V3X, kickRes.footPitch));
@@ -1190,7 +1246,9 @@ export class Fighter {
         if (kick) _q2.multiply(_q1.setFromAxisAngle(V3X, 0.9));
         else if (heel > 0.001) _q2.multiply(_q1.setFromAxisAngle(V3X, heel * 0.45));
       }
-      this.setFrameRot(f.bone, _q2);
+      if (!f.qS) f.qS = _q2.clone();
+      else f.qS.slerp(_q2, 1 - Math.exp(-26 * dt));
+      this.setFrameRot(f.bone, f.qS);
       f.bone.updateMatrixWorld(true);
     }
 
@@ -1224,13 +1282,29 @@ export class Fighter {
         f.pos.copy(kickFoot);
         f.planted.copy(kickFoot).setY(this.ankleH);
         f.stepping = false;
+        f.kicking = true;
         continue;
+      }
+      if (f.kicking) {
+        // coup de pied fini ou interrompu : le pied redescend se poser (pas de saut d'une image à l'autre)
+        f.kicking = false;
+        const home = this.root.localToWorld(_v3.copy(f.stance).setY(this.ankleH)).setY(this.ankleH);
+        const far = f.pos.distanceTo(home);
+        if (far > 0.03) {
+          f.from.copy(f.pos);
+          f.to.copy(home);
+          f.stepping = true;
+          f.t = 0;
+          f.dur = clamp(0.07 + far * 0.3, 0.08, 0.2);
+          f.lift = 0;
+        }
       }
       if (f.stepping) {
         f.t += dt / f.dur;
         const t = Math.min(1, f.t);
-        f.pos.lerpVectors(f.from, f.to, easeInOut(t));
-        f.pos.y = this.ankleH + Math.sin(t * Math.PI) * f.lift;
+        const e = easeInOut(t);
+        f.pos.lerpVectors(f.from, f.to, e);
+        f.pos.y = lerp(f.from.y, f.to.y, e) + Math.sin(t * Math.PI) * f.lift;
         pulse = Math.max(pulse, Math.sin(t * Math.PI));
         // boiterie : quand la bonne jambe avance, tout le poids est sur la jambe blessée
         if (this.limp > 0.3 && f.side !== this.limpSide) this.limpDip = Math.max(this.limpDip, Math.sin(t * Math.PI) * this.limp);
@@ -1259,7 +1333,7 @@ export class Fighter {
       const lead = moving ? f.stance.x * lv.x + f.stance.z * lv.z : 0;
       const reach = moving ? (lead > 0 ? 0.22 : 0.08) : 0.14;
       const desired = this.root.localToWorld(_v3.copy(f.stance).setY(this.ankleH).add(_v1.set(this.p.shiftX * 0.5, 0, 0)));
-      desired.addScaledVector(vel, reach);
+      desired.addScaledVector(vel, reach).setY(this.ankleH);
       const err = desired.distanceTo(f.planted);
       if (err > (grounded ? 0.05 : moving ? 0.08 : 0.1)) {
         const score = err + (lead > 0 ? 0.12 : 0);
@@ -1272,7 +1346,7 @@ export class Fighter {
       }
     }
     const other = best && this.feet[best === this.feet[0] ? 1 : 0];
-    if (best && (!other.stepping || bestErr > 0.32)) {
+    if (best && (!other.stepping || bestErr > (this.state === 'attack' ? 0.16 : 0.32))) {
       best.stepping = true;
       best.t = 0;
       const limping = this.limp > 0.3 && best.side === this.limpSide;
@@ -1306,7 +1380,7 @@ export class Fighter {
     if (a.t < ext0) {
       wind = easeInOut(a.t / ext0); ext = 0; rec = 0;
     } else if (a.t < a.s) {
-      wind = 1; ext = easeIn((a.t - ext0) / (a.s - ext0)); rec = 0;
+      wind = 1; ext = easeStrike((a.t - ext0) / (a.s - ext0)); rec = 0;
     } else if (a.t < a.s + a.a) {
       wind = 1; ext = 1; rec = 0;
     } else {
@@ -1360,35 +1434,37 @@ export class Fighter {
           res.pivotL = body(0, 0.1);
           break;
         case 'hook':
-          // crochet à la tête : coude à hauteur d'épaule, trajectoire horizontale
-          windup = _w.set(0.3, 1.4, 0.16);
+          // crochet à la tête : coude à hauteur d'épaule, trajectoire horizontale ; le buste
+          // tourne vers la droite (comme le pied avant qui pivote), le poids passe sur la jambe avant
+          windup = _w.set(0.2, 1.4, 0.3);
           ctrl = _c.set(impactL.x + 0.42, impactL.y + 0.02, impactL.z - 0.1);
-          pole = _po.set(1, 0.45, -0.15);
-          res.hipsYaw = body(-0.3, 0.6);
-          res.spineYaw = body(-0.15, 0.35);
-          res.leanZ = body(-0.08, 0.16);
+          pole = _po.set(1, 0.35, -0.15);
+          res.hipsYaw = body(0.18, -0.42);
+          res.spineYaw = body(0.08, -0.3);
+          res.leanZ = body(-0.04, -0.1);
           res.crouch = body(0.03, 0.05);
           res.leanX = body(0.03, 0.1);
           res.raiseL = body(0.25, 0.75);
           // pivot sur le pied avant (talon vers l'extérieur)
           res.pivotL = body(0.15, -0.75);
           res.heelL = body(0.1, 0.8);
-          res.shiftX = body(0.02, -0.04);
-          res.shiftZ = body(0.02, 0.02);
+          res.shiftX = body(0.02, 0.04);
+          res.shiftZ = body(0.02, 0.03);
           break;
         case 'bodyhook':
-          windup = _w.set(0.32, 1.25, 0.16);
+          // crochet au foie : on plie les genoux, on s'incline sur la gauche, le buste tourne vers la droite
+          windup = _w.set(0.22, 1.22, 0.28);
           ctrl = _c.set(impactL.x + 0.38, impactL.y + 0.05, impactL.z - 0.05);
-          pole = _po.set(1, 0.25, -0.2);
-          res.hipsYaw = body(-0.3, 0.55);
-          res.spineYaw = body(-0.15, 0.35);
-          res.leanZ = body(-0.1, 0.2);
+          pole = _po.set(1, 0.2, -0.2);
+          res.hipsYaw = body(0.15, -0.38);
+          res.spineYaw = body(0.08, -0.26);
+          res.leanZ = body(-0.06, -0.18);
           res.crouch = body(0.06, 0.12);
           res.leanX = body(0.05, 0.14);
           res.raiseL = body(0.1, 0.4);
           res.pivotL = body(0.1, -0.6);
           res.heelL = body(0.1, 0.6);
-          res.shiftX = body(0.03, -0.03);
+          res.shiftX = body(0.03, 0.05);
           break;
         case 'overhand':
           // coup en arc par-dessus la garde
@@ -1459,8 +1535,8 @@ export class Fighter {
         h.lerpVectors(impactL, guard, rec);
         if (a.whiff) {
           // coup dans le vide : le bras et le corps partent trop loin avant de revenir
-          const o = Math.sin(clamp(rec / 0.45, 0, 1) * Math.PI);
-          h.addScaledVector(_wd.subVectors(impactL, windup).setY(0).normalize(), 0.13 * o);
+          const o = Math.sin(clamp(rec / 0.5, 0, 1) * Math.PI) ** 2;
+          h.addScaledVector(_wd.subVectors(impactL, windup).setY(0).normalize(), 0.11 * o);
           res.leanX += 0.1 * o;
           res.hipsYaw += (isL ? -0.12 : 0.18) * o;
           res.shiftZ += 0.05 * o;
@@ -1610,7 +1686,7 @@ export class Fighter {
         f.y = Math.max(f.y, this.ankleH);
       }
       // coup de pied dans le vide : la jambe continue sa course, le corps tourne avec elle
-      const wo = a.whiff && rec > 0 ? Math.sin(clamp(rec / 0.55, 0, 1) * Math.PI) : 0;
+      const wo = a.whiff && rec > 0 ? Math.sin(clamp(rec / 0.6, 0, 1) * Math.PI) ** 2 : 0;
       if (wo) {
         f.x -= 0.32 * wo;
         f.z -= 0.1 * wo;
@@ -1761,6 +1837,13 @@ const _res = {};
 const WIDE_HITS = new Set(['hook', 'overhand', 'haymaker', 'elbow', 'highkick', 'spinkick']);
 const _wd = new THREE.Vector3();
 const _ft = new THREE.Vector3();
+const _si1 = new THREE.Vector3();
+const _si2 = new THREE.Vector3();
+const _lp = new THREE.Vector3();
+// paramètres de pose (lissés) recopiés pour le fondu au début d'un coup
+const P_SCALARS = ['crouch', 'hipsYaw', 'spineYaw', 'leanX', 'leanZ', 'shiftX', 'shiftZ', 'headPitch', 'headYaw', 'headRoll',
+  'raiseL', 'raiseR', 'pivotL', 'pivotR', 'heelL', 'heelR'];
+const P_VECTORS = ['handL', 'handR', 'poleL', 'poleR'];
 
 function dampVec(v, t, k, dt) {
   const f = 1 - Math.exp(-k * dt);

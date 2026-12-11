@@ -68,16 +68,15 @@
           <div><kbd>D</kbd> / <kbd>→</kbd></div><div>Avancer vers l'adversaire</div>
           <div><kbd>Q</kbd> / <kbd>←</kbd></div><div>Reculer</div>
           <div><kbd>Z</kbd> / <kbd>↑</kbd> &nbsp; <kbd>S</kbd> / <kbd>↓</kbd></div><div>Tourner autour de l'adversaire</div>
-          <div><kbd>J</kbd> <kbd>K</kbd> <kbd>U</kbd> <kbd>I</kbd> <kbd>L</kbd> <kbd>O</kbd></div><div>Les 6 frappes de votre combattant (affichées en bas à gauche pendant le combat)</div>
+          <div><kbd>J</kbd> <kbd>K</kbd> <kbd>U</kbd> <kbd>I</kbd> <kbd>L</kbd> <kbd>O</kbd></div><div>Les 6 frappes de votre combattant<span id="controls-moves"></span></div>
           <div>Maintenir une frappe</div><div>Coup chargé : plus on maintient, plus il fait mal (mais on est plus exposé)</div>
           <div><kbd>P</kbd></div><div>Attaque spéciale (quand la jauge SPÉCIAL est pleine)</div>
-          <div><kbd>Espace</kbd> (maintenir)</div><div>Bloquer (coûte de la stamina)</div>
-          <div><kbd>Espace</kbd> + frappe</div><div>Feinte : le coup s'arrête net, l'adversaire réagit pour rien et s'ouvre</div>
+          <div><kbd>Espace</kbd> (maintenir)</div><div>Bloquer (coûte de la stamina). On peut frapper sans lâcher la garde</div>
           <div><kbd>Shift</kbd></div><div>Esquiver (+ direction : côté ou arrière). Juste après une esquive réussie : contre-attaque bonus</div>
           <div><kbd>Échap</kbd></div><div>Pause</div>
           <div><kbd>Entrée</kbd></div><div>Passer la pause entre les rounds</div>
         </div>
-        <p class="tip">Plus vous avez d'énergie, plus vous pouvez enchaîner vite (cliquez rapidement). Lever la garde au dernier moment = parade. L'énergie basse rend vos coups lents et faibles. Frapper à la bonne distance fait plus mal ; répéter toujours le même coup fatigue et fait moins mal. Un œil gonflé voit mal les coups qui arrivent de son côté.</p>
+        <p class="tip">Enchaînez vos frappes en rythme : une main après l'autre part vite, le même bras ou un coup de pied demande un peu plus de temps. Lever la garde au dernier moment = parade. L'énergie basse rend vos coups lents et faibles. Frapper à la bonne distance fait plus mal ; répéter toujours le même coup fatigue et fait moins mal. Un œil gonflé voit mal les coups qui arrivent de son côté.</p>
         <button id="btn-controls-close" class="primary">OK</button>
       </div>
     </div>
@@ -137,13 +136,6 @@
       <div id="announce"></div>
       <div id="flash-left" class="flashtext left"></div>
       <div id="flash-right" class="flashtext right"></div>
-      <div id="hint" class="hint">
-        <b>CONTRÔLES</b>
-        <div><kbd>D</kbd><kbd>Q</kbd> avancer / reculer · <kbd>Z</kbd><kbd>S</kbd> tourner</div>
-        <div id="hint-moves"></div>
-        <div>Maintenir = coup chargé · <kbd>P</kbd> spécial</div>
-        <div><kbd>Espace</kbd> bloquer (+ frappe = feinte) · <kbd>Shift</kbd> esquiver · <kbd>Échap</kbd> pause</div>
-      </div>
       <div id="fps"></div>
     </div>
 

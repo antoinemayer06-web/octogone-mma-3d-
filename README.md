@@ -33,16 +33,16 @@ Vous incarnez **un combattant débutant** (« le Rookie », nom modifiable). Il 
 | D / → | Avancer vers l'adversaire |
 | Q / ← | Reculer |
 | Z / ↑ et S / ↓ | Tourner (légèrement) autour de l'adversaire |
-| J K U I L O | Les 6 frappes du combattant (liste affichée en bas à gauche) |
+| J K U I L O | Les 6 frappes du combattant (liste dans **Pause → Contrôles**) |
 | **Maintenir** une frappe | Coup chargé (0,3 s max) : plus on maintient, plus il fait mal (jusqu'à ×2, et il traverse mieux la garde), mais pendant la charge on encaisse beaucoup plus fort |
 | P | Attaque spéciale, quand la jauge SPÉCIAL (sous l'énergie) est pleine |
-| Espace (maintenir) | Garde. Lever la garde juste avant l'impact = **parade** |
-| Espace + frappe | **Feinte** : le coup s'arrête net, l'adversaire réagit pour rien et s'ouvre |
+| Espace (maintenir) | Garde. Lever la garde juste avant l'impact = **parade**. On peut frapper sans lâcher la garde |
 | Shift (+ direction) | Esquive sur le côté / en arrière ; juste après : **contre** (+30 %) |
 | Échap | Pause |
 | Entrée | Passer la pause entre les rounds |
 
-Plus l'énergie est haute, plus on enchaîne vite : cliquer rapidement fait des combinaisons.
+Enchaîner en rythme fait des combinaisons : une main après l'autre part tout de suite (une-deux), le même bras doit
+d'abord revenir à moitié, et après un coup de pied le pied doit se reposer. Fatigué, on enchaîne moins vite.
 Un coup porté **à la bonne distance** fait plus mal ; trop près il est étouffé, trop loin il effleure.
 **Répéter toujours le même coup** fatigue ces muscles : il coûte plus d'énergie et fait moins mal.
 Un **coup dans le vide** fatigue et laisse plus longtemps à découvert.
@@ -61,7 +61,7 @@ Un **coup dans le vide** fatigue et laisse plus longtemps à découvert.
   La gêne est forte juste après les coups, puis s'atténue (et au round suivant). Entre les rounds, le soigneur nettoie le sang et dégonfle un peu.
 - **Coup au foie** : la douleur arrive avec un temps de retard, puis le combattant s'effondre. **Médecin** : une coupure profonde près
   de l'œil arrête le combat pour un examen, qui peut finir en « TKO (arrêt médical) ».
-- **Replays** au ralenti avec caméra rapprochée : après chaque knockdown, au K.O., et le **meilleur coup du round** pendant la pause
+- **Replays** au ralenti avec caméra rapprochée (≈ 3 s) : au K.O. et le **meilleur coup du round** pendant la pause
   (touche ou toucher l'écran pour passer).
 - **Frappes** : vrai pivot des pieds (le pied arrière tourne sur l'avant-pied pour le direct, le pied avant pour le crochet, le pied d'appui
   pour les coups de pied), talon levé, transfert du poids du corps, coup dans le vide qui emporte le corps. **Réactions** selon le côté :
@@ -70,8 +70,20 @@ Un **coup dans le vide** fatigue et laisse plus longtemps à découvert.
   autour de l'adversaire **à distance constante**, poussée à chaque pas, départs rapides et arrêts nets ; sur l'avant-pied quand on est frais,
   à plat quand on est fatigué ; boiterie quand une jambe est abîmée.
 - **Chutes** : la physique des corps au sol est stable (plus de tremblement).
-- **IA** : rythme réaliste (elle mesure la distance, tourne et feinte entre deux attaques), elle varie ses coups et, aux niveaux élevés,
+- **IA** : elle souffle brièvement entre deux attaques puis revient, varie ses coups et, aux niveaux élevés,
   vise vos points faibles (œil gonflé, jambe abîmée, corps fatigué).
+
+## Rythme et animations (V6)
+- **Jeu plus rapide** : frappes plus vives (surtout le retour en garde), déplacements plus rapides, coups encaissés et « sonné »
+  plus courts, plus de ralenti sur les coups normaux, knockdown → reprise en ~3 s, K.O. → écran de fin en ~4 s (+ replay), pause
+  entre les rounds de 6 s, IA plus active. Le jeu garde sa vraie vitesse jusqu'à 12 images/s (téléphones lents).
+- **Plus d'aide des commandes à l'écran** pendant le combat (la liste est dans Pause → Contrôles).
+- **Coups qui « buguaient »** : retaper une touche pendant un coup faisait revenir le bras en arrière (charge) ; garder la garde
+  transformait chaque coup en feinte (supprimée). Les coups enchaînés partent de la position actuelle (fondu), avec un vrai pas
+  en avant quand l'adversaire est un peu loin (plus de glissade), et touchent.
+- **Animations corrigées** : coudes et genoux qui se retournaient d'un coup (IK stabilisée), pied qui se téléportait au sol après un
+  coup de pied (il redescend maintenant), genou arrière qui tremblait à chaque pas, retombée des sauts, tête qui « faisait ressort »,
+  visage en gelée à l'impact, crochet qui tournait le buste dans le mauvais sens.
 
 ## Son et musique
 Menu **Son et musique** (aussi dans la pause) : volume général, musique, coups et effets, public.

@@ -142,7 +142,7 @@ Chaque fois qu'un point était ambigu, l'option la plus simple a été retenue.
 - **Qualité de frappe** : la distance au moment de l'impact compte (bonne distance = pleine puissance, trop près = étouffé, trop loin = effleuré).
 - **Fatigue par répétition** (Fight Night Champion) : un coup répété coûte plus d'énergie et fait moins mal ; elle redescend avec le temps.
 - **Coup dans le vide** : plus de fatigue et récupération plus longue ; le bras / la jambe et le corps partent trop loin.
-- **Feinte** (Undisputed) : garde + frappe = la frappe s'arrête à mi-armé (le plus simple sur clavier et tactile, sans nouveau bouton).
+- **Feinte** (Undisputed) : garde + frappe = la frappe s'arrête à mi-armé (le plus simple sur clavier et tactile, sans nouveau bouton). *Supprimée en V6 (voir plus bas).*
   L'IA feinte aussi, et réagit aux feintes du joueur.
 - **Knockdowns** : la probabilité dépend surtout de l'usure (santé de la tête), de la puissance propre du coup (au carré, plafonnée),
   des contres et de l'état sonné ; un combattant frais ne tombe presque jamais sur un coup moyen. Réglé par des centaines de combats
@@ -158,3 +158,46 @@ Chaque fois qu'un point était ambigu, l'option la plus simple a été retenue.
 - **Médecin** : seulement pour une coupure très profonde (gravité ≥ 0,95) près de l'œil, une fois par coupure ; arrêt possible mais rare.
 - **Police du titre** : Anton (licence SIL OFL, incluse) pour un titre identique sur iPhone, Android et ordinateur
   (Impact n'existe pas sur téléphone).
+
+## V6 — jeu plus rapide, aide des commandes retirée, coups et animations corrigés
+Demande : « le gameplay est lent », « vire le truc qui montre les commandes », « bugs d'animation dans les corps »,
+« des coups qui buguent, qui s'enchaînent trop vite mais ne touchent pas ».
+
+### Causes trouvées (mesurées avant de corriger)
+- **Coups qui ne touchent pas** : retaper la touche d'un coup déjà lancé faisait revenir le bras en arrière (la touche tenue
+  relançait la « charge » du coup en cours). Test : 8 appuis rapides sur le jab → le 1er jab reculait 6 fois et seuls 3 jabs
+  partaient. Après correction : 5 jabs, 5 touchés, aucun retour en arrière. La charge ne vaut plus que pour l'appui qui a lancé le coup.
+- **Feinte (V5)** : garde tenue + frappe = feinte. Sur téléphone (bouton GARDE tenu) ou au clavier (Espace tenu), tous les coups
+  s'arrêtaient à mi-chemin. **Supprimée** (joueur et IA) : on peut maintenant frapper sans lâcher la garde.
+- **Sauts d'animation** (détecteur image par image sur des combats entiers) : début de coup sans transition quand on enchaîne,
+  coudes / genoux qui se retournaient (pôle de l'IK presque dans l'axe du bras), pied qui se téléportait au sol quand un coup de
+  pied était interrompu, genou arrière qui tremblait au début de chaque pas (talon qui retombait d'un coup), retombée instantanée
+  après un superman punch enchaîné, poing qui accélérait trop à la dernière image, crochet qui tournait le buste à l'envers,
+  élan du corps qui glissait (jusqu'à 15 cm par image), tête montée sur ressort, visage « en gelée » à l'impact.
+  Résultat : de ~120 sauts (jusqu'à 57 cm) à ~13 petits (≤ 16 cm, transitions rapides) pour 2 combattants sur 2 min 15.
+- **Lenteur** : ralenti sur chaque gros coup, knockdown de 6 à 10 s (replay + relevé lent), K.O. → écran de fin ≈ 13 s,
+  pause de 10 s entre les rounds, IA qui se reposait 2,5 à 5 s après chaque attaque, frappes et déplacements lents, et sous 20 images/s
+  tout le jeu passait au ralenti (téléphones).
+
+### Choix
+- **Aide des commandes** retirée de l'écran de combat (et de la pause) ; la liste des frappes du combattant est dans Pause → Contrôles
+  (choix le plus simple pour garder l'information sans rien afficher en combat).
+- **Frappes ~20 % plus rapides** (surtout le retour en garde), énergie basse = au pire 25 % plus lent (avant 38 %).
+- **Enchaînements selon le membre** : l'autre main part après 12 % du retour, le même bras après 50 %, après un coup de pied 72 %
+  (le pied doit se poser), après une attaque spéciale 60 %. Chaque coup part de la pose actuelle (fondu sur l'armé).
+- **Pas d'appui** : quand l'adversaire est un peu loin, le pied avant fait un vrai pas avec le coup (aimantation jusqu'à 42 cm pour
+  les poings, 14 cm pour les coups de pied, 50 cm au total) ; un grand pas rend le coup un peu plus lent. Le pied d'appui suit
+  le corps sur les coups de pied et genoux.
+- **IK** : plan du coude / genou stabilisé (on garde le pli précédent quand le pôle devient ambigu, rotation limitée à 6 cm par image).
+- **Déplacements** : 1,7 m/s en avançant, 1,45 m/s en reculant, latéral ×0,72, départs / arrêts plus vifs.
+- **Temps** : plus de ralenti sur les coups normaux (seulement les attaques spéciales, court), arrêt sur image à l'impact plus court,
+  coup encaissé 0,1 s + dégâts × 0,01, sonné 1,2 s + étourdissement / 60, esquive 0,36 s.
+- **Knockdown** : pas de replay pendant le combat (le coup revient en « meilleur coup du round » à la pause) ; relevé après
+  1,3 à 2,9 s, en 1,15 s. Mesuré : reprise en 2,9 à 3,7 s (avant 6 à 10 s).
+- **K.O.** : ralenti 1,1 s, replay ≈ 3 s, écran de fin ≈ 1,5 s après. Replays raccourcis (vitesse normale puis gros ralenti autour de l'impact).
+- **Pause entre les rounds** : 6 s (Entrée ou le bouton pour passer).
+- **IA** : repos de 0,75 à 2,8 s selon le niveau (avant 2,3 à 5 s), plus agressive, sans feintes.
+- **Téléphones lents** : vraie vitesse jusqu'à 12 images/s (avant 20) ; gonflements envoyés à la carte graphique 8 fois/s au plus.
+- **Équilibre** (combats IA contre IA, mêmes stats) : 15 combats → 2 décisions, les autres finis aux rounds 2-3 (plus d'action,
+  combats plus courts). Carrière avec le Rookie sans amélioration : bat Diego et Malik, perd contre Kane, Leo et Sven (il faut
+  progresser), comme en V5.

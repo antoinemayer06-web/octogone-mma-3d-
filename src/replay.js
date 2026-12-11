@@ -3,8 +3,8 @@ import { SNAP_BONES } from './fighter.js';
 
 // ---------------------------------------------------------------------------
 // Replays : on enregistre en continu les 4 dernières secondes (position des
-// combattants + rotation de chaque os, 60 images/s). Après un knockdown, un KO
-// ou à la fin d'un round (meilleur coup du round), on rejoue le coup au ralenti
+// combattants + rotation de chaque os, 60 images/s). Après un KO ou à la fin
+// d'un round (meilleur coup du round), on rejoue le coup au ralenti (court)
 // avec une caméra de cinéma qui tourne autour de l'impact, bandes noires et
 // mention REPLAY. Le combat est figé pendant le replay ; on peut le passer.
 // ---------------------------------------------------------------------------
@@ -110,7 +110,7 @@ export class Replay {
     if (this.pending && this.time >= this.pending.until) {
       const ev = this.pending.ev;
       this.pending = null;
-      const clip = this.clip(ev.t - 1.3, ev.t + 1.2);
+      const clip = this.clip(ev.t - 0.8, ev.t + 0.85);
       if (clip) this.roundBest = { ev, clip };
     }
   }
@@ -140,7 +140,7 @@ export class Replay {
     this.events.push(ev);
     if (this.events.length > 30) this.events.shift();
     const best = Math.max(this.roundBest?.ev.score || 0, this.pending?.ev.score || 0);
-    if (!info.blocked && score >= 11 && score > best) this.pending = { ev, until: this.time + 1.2 };
+    if (!info.blocked && score >= 11 && score > best) this.pending = { ev, until: this.time + 0.9 };
   }
 
   /** Dernier coup reçu par ce combattant (pour le replay d'un knockdown / KO). */
@@ -157,7 +157,7 @@ export class Replay {
   playLastHit(f, onEnd, label = 'REPLAY') {
     const ev = this.lastHitOn(f);
     if (!ev) return false;
-    const clip = this.clip(ev.t - 1.25, Math.min(this.time, ev.t + 1.7));
+    const clip = this.clip(ev.t - 0.8, Math.min(this.time, ev.t + 0.95));
     if (!clip) return false;
     this.play(clip, ev, onEnd, label);
     return true;
@@ -169,7 +169,7 @@ export class Replay {
       // le meilleur coup vient juste d'arriver : on prend ce qu'on a
       const ev = this.pending.ev;
       this.pending = null;
-      const clip = this.clip(ev.t - 1.3, Math.min(this.time, ev.t + 1.2));
+      const clip = this.clip(ev.t - 0.8, Math.min(this.time, ev.t + 0.85));
       if (clip) this.roundBest = { ev, clip };
     }
     if (!this.roundBest) return false;
@@ -205,13 +205,13 @@ export class Replay {
     }
   }
 
-  /** Vitesse de lecture : ralenti très fort autour de l'impact. */
+  /** Vitesse de lecture : vitesse normale, gros ralenti juste autour de l'impact (≈ 3 s en tout). */
   rate(tRel) {
-    if (tRel < -0.45) return 0.75;
-    if (tRel < -0.25) return THREE.MathUtils.lerp(0.75, 0.22, (tRel + 0.45) / 0.2);
-    if (tRel < 0.3) return 0.22;
-    if (tRel < 0.55) return THREE.MathUtils.lerp(0.22, 0.55, (tRel - 0.3) / 0.25);
-    return 0.55;
+    if (tRel < -0.3) return 1;
+    if (tRel < -0.12) return THREE.MathUtils.lerp(1, 0.3, (tRel + 0.3) / 0.18);
+    if (tRel < 0.2) return 0.3;
+    if (tRel < 0.4) return THREE.MathUtils.lerp(0.3, 0.75, (tRel - 0.2) / 0.2);
+    return 0.75;
   }
 
   update(dtReal) {
@@ -256,7 +256,7 @@ export class Replay {
     const u = THREE.MathUtils.clamp((p.t - p.t0) / Math.max(0.1, p.t1 - p.t0), 0, 1);
     // orbite lente autour du point d'impact, de plus en plus près jusqu'au coup
     const ang = (u - 0.5) * 0.9 * p.sgn;
-    const dist = tRel < 0 ? THREE.MathUtils.lerp(2.0, 1.15, THREE.MathUtils.clamp((tRel + 1.2) / 1.2, 0, 1)) : THREE.MathUtils.lerp(1.15, 1.6, THREE.MathUtils.clamp(tRel / 1.4, 0, 1));
+    const dist = tRel < 0 ? THREE.MathUtils.lerp(2.0, 1.15, THREE.MathUtils.clamp((tRel + 0.8) / 0.8, 0, 1)) : THREE.MathUtils.lerp(1.15, 1.6, THREE.MathUtils.clamp(tRel / 0.9, 0, 1));
     const dir = p.side.clone().multiplyScalar(p.sgn).applyAxisAngle(_v.set(0, 1, 0), ang);
     const head = p.ev.def.headCenter(new THREE.Vector3());
     const look = p.center.clone().lerp(head, p.ev.zone === 'head' ? 0.6 : 0.25);

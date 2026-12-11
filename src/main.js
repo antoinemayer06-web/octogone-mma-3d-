@@ -240,9 +240,6 @@ if (touchMode) {
     onDodge: (dir) => game && game.playerDodge(dir),
     onPause: () => togglePause(),
   });
-  $('hint').innerHTML = `<b>COMMANDES</b>
-    <div>Joystick (gauche) : droite = avancer, gauche = reculer, haut/bas = tourner</div>
-    <div>Boutons (droite) : frappes (maintenir = coup chargé) · SPÉCIAL · GARDE · ESQUIVE</div>`;
 }
 const merged = { fwd: 0, side: 0, block: false };
 function mergedInput() {
@@ -279,7 +276,6 @@ function togglePause(force) {
   $('pause').classList.toggle('hidden', !v);
   if (!v) $('sound').classList.add('hidden');
   audio.setMusicMode(v ? 'break' : game.musicModeFor());
-  if (v) hud.showControlsHint(true);
 }
 
 function toMenu() {

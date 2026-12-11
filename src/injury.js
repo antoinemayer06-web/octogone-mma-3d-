@@ -551,7 +551,12 @@ export class DamageMap {
       this.redrawTimer = 0;
       this.dirty = true;
     }
-    if (this.swellDirty && this.swellAttr) this.applySwelling();
+    // gonflements envoyés à la carte graphique 8 fois par seconde au plus (économise les mobiles)
+    this.swellTimer = (this.swellTimer || 0) - dt;
+    if (this.swellDirty && this.swellAttr && this.swellTimer <= 0) {
+      this.swellTimer = 0.125;
+      this.applySwelling();
+    }
   }
 
   applySwelling() {

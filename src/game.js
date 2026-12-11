@@ -113,7 +113,6 @@ export class Game {
     this.player.resetFight();
     this.enemy.resetFight();
     this.fx.clear();
-    this.hud.showControlsHint(true);
     this.startRound();
   }
 
@@ -188,7 +187,8 @@ export class Game {
       this.render();
       return;
     }
-    dtReal = Math.max(0, Math.min(dtReal, 1 / 20));
+    // jusqu'à 12 images/s le jeu garde sa vraie vitesse (avant : ralenti sous 20 images/s)
+    dtReal = Math.max(0, Math.min(dtReal, 1 / 12));
     // replay : le combat est figé, on rejoue le coup au ralenti
     if (this.replay?.playing) {
       this.replay.update(dtReal);
@@ -273,13 +273,13 @@ export class Game {
     const E = this.enemy;
     switch (this.phase) {
       case 'intro':
-        if (this.phaseTime > 1.6 && !this.fightCalled) {
+        if (this.phaseTime > 1.2 && !this.fightCalled) {
           this.fightCalled = true;
           this.hud.announce('FIGHT !', 1.0);
           this.audio.bell(1);
           this.audio.roar(0.6);
         }
-        if (this.phaseTime > 2.2) {
+        if (this.phaseTime > 1.7) {
           this.fightCalled = false;
           this.phase = 'fight';
           this.phaseTime = 0;
@@ -316,7 +316,7 @@ export class Game {
       case 'doctor': {
         // le médecin examine la coupure : on continue ou on arrête (TKO)
         const d = this.doctor;
-        if (this.phaseTime > 3.4 && !d.decided) {
+        if (this.phaseTime > 2.4 && !d.decided) {
           d.decided = true;
           d.cut.checked = true;
           const stop = Math.random() < clamp((d.cut.sev - 0.9) * 1.3 + (1 - d.f.hp.head / 100) * 0.2, 0.03, 0.6);
@@ -342,12 +342,8 @@ export class Game {
         other.input.fwd = d < 2.4 ? -1 : 0;
         other.input.side = d < 2.4 ? 0.4 : 0;
         if (down.state === 'down') {
-          if (this.phaseTime > 1.0) down.ragdoll.setDamping(0.9);
-          // replay du coup qui a envoyé au sol (le compte est figé pendant le replay)
-          if (this.phaseTime > 1.5 && !this.kdReplayDone) {
-            this.kdReplayDone = true;
-            if (this.replay?.playLastHit(down, null, 'REPLAY — KNOCKDOWN')) break;
-          }
+          if (this.phaseTime > 0.8) down.ragdoll.setDamping(0.9);
+          // (pas de replay ici : le combat reprend vite ; le knockdown revient en replay à la fin du round)
           if (this.phaseTime > down.getupAt) {
             if (down.hp.head <= 8) {
               // ne se relève pas
@@ -355,7 +351,7 @@ export class Game {
               break;
             }
             down.ragdoll.deactivate();
-            down.beginGetup(1.7);
+            down.beginGetup(1.15);
           }
         } else if (down.state === 'getup' && down.stateTime > down.getupDur) {
           down.setState('idle');
@@ -367,21 +363,21 @@ export class Game {
         break;
       }
       case 'stoppage':
-        if (this.phaseTime > 1.4 && this.result) {
+        if (this.phaseTime > 0.9 && this.result) {
           this.result.winner.victory = true;
         }
-        // replay du coup décisif avant l'écran de fin
-        if (this.phaseTime > 2.3 && !this.koReplayDone && this.result) {
-          this.koReplayDone = true;
-          const label = this.result.method === 'KO' ? 'REPLAY DU K.O.' : 'REPLAY';
-          if (this.replay?.playLastHit(this.result.loser, null, label)) break;
-        }
-        if (this.phaseTime > 2.6 && this.result.loser.state === 'stunned') {
+        if (this.phaseTime > 0.6 && this.result.loser.state === 'stunned') {
           // le perdant d'un TKO s'effondre
           const L = this.result.loser;
           L.beginCollapse({ kind: 'ko', impulse: _v.set(0, -1, 0), part: 'chest', dir: 'front', side: Math.random() < 0.5 ? -1 : 1, damping: 0.6 });
         }
-        if (this.phaseTime > 5.5 && !this.endShown) {
+        // replay du coup décisif avant l'écran de fin
+        if (this.phaseTime > 1.3 && !this.koReplayDone && this.result) {
+          this.koReplayDone = true;
+          const label = this.result.method === 'KO' ? 'REPLAY DU K.O.' : 'REPLAY';
+          if (this.replay?.playLastHit(this.result.loser, null, label)) break;
+        }
+        if (this.phaseTime > 2.8 && !this.endShown) {
           this.endShown = true;
           this.onEnd(this.buildReport());
         }
@@ -533,8 +529,8 @@ export class Game {
       } else loser.setState('ko');
       this.cam.mode = 'ko';
       this.cam.koTime = 0;
-      this.slowmo = 2.4;
-      this.slowmoScale = 0.25;
+      this.slowmo = 1.1;
+      this.slowmoScale = 0.3;
       this.cam.shake = 0.35;
     } else if (loser.ragdoll.active) {
       loser.setState('ko');
@@ -564,7 +560,7 @@ export class Game {
   // ------------------------------------------------------------------ combat
   checkHits(att, def) {
     const a = att.attack;
-    if (att.state !== 'attack' || !a || a.hitDone || a.feint) return;
+    if (att.state !== 'attack' || !a || a.hitDone) return;
     if (a.t < a.s - 0.05) return;
     if (def.state === 'down' || def.state === 'ko' || def.state === 'getup' || def.state === 'collapse') return;
     if (a.t > a.s + a.a) {
@@ -693,10 +689,10 @@ export class Game {
       // parade réussie : aucun dégât, l'attaquant est déséquilibré, contre possible
       def.stats.blocked++;
       def.counterUntil = this.time + 0.8;
-      att.interruptForHit(0.42);
+      att.interruptForHit(0.35);
       att.knockVel.addScaledVector(_dir, -0.6);
       this.audio.block();
-      this.hitstop = 0.06;
+      this.hitstop = 0.05;
       flash(def, 'PARADE !');
       def.special = Math.min(100, def.special + 6);
       return;
@@ -759,7 +755,7 @@ export class Game {
       const interrupt = m.interrupts === 'all' || (def.state === 'attack' && def.attack && def.attack.t < def.attack.s);
       // une attaque spéciale lancée ne s'arrête pas sur un petit coup (élan)
       const armored = def.state === 'attack' && def.attack?.m.special && def.attack.t < def.attack.s + def.attack.a && dmg < 14;
-      if ((interrupt || defCharging || def.state !== 'attack') && !armored) def.interruptForHit(0.16 + dmg * 0.014);
+      if ((interrupt || defCharging || def.state !== 'attack') && !armored) def.interruptForHit(0.1 + dmg * 0.01);
     }
 
     // --- blessures : site touché (arcade, pommette, foie, cuisse…), bleus, coupures, sang
@@ -782,12 +778,15 @@ export class Game {
     // --- son, caméra, temps
     if (blocked) this.audio.block();
     else this.audio.impact(power, zone, m.kind);
-    this.hitstop = blocked ? 0.03 : 0.045 + power * 0.04;
+    // arrêt sur image très court à l'impact (sensation de choc) ; plus de ralenti sur les coups normaux
+    this.hitstop = blocked ? 0.02 : 0.03 + power * 0.03;
     this.cam.shake = Math.max(this.cam.shake, blocked ? 0.02 : 0.04 + power * 0.09);
     this.excitement = Math.min(1, this.excitement + power * 0.25);
     if (!blocked && (dmg >= 12 || a.special)) {
-      this.slowmo = a.special ? 0.5 : 0.35;
-      this.slowmoScale = 0.3;
+      if (a.special) {
+        this.slowmo = 0.3;
+        this.slowmoScale = 0.45;
+      }
       this.audio.roar(0.7);
       if (dmg >= 15) this.audio.ooh(Math.min(1.2, dmg / 18));
     }
@@ -860,7 +859,7 @@ export class Game {
       this.knockdown(att, def, power, kdPart);
       if (def.knockdownsTaken >= 3) this.finish(att, def, 'TKO');
     } else if (zone === 'head' && def.daze > 55 && def.state !== 'stunned') {
-      def.stun(2.0 + def.daze / 40);
+      def.stun(1.2 + def.daze / 60);
       this.hud.flashText(def, 'SONNÉ !');
       this.audio.roar(0.6);
     }
@@ -896,13 +895,12 @@ export class Game {
       kind: 'kd', impulse: _v.copy(_dir).multiplyScalar(how.push + power * 2).setY(0.5),
       part: how.part === 'head' ? part : how.part, dir: how.dir, side: how.side, damping: 0.5,
     });
-    def.getupAt = 2.4 + (1 - def.hp.head / 100) * 2.5;
+    def.getupAt = 1.3 + (1 - def.hp.head / 100) * 1.6;
     this.downFighter = def;
     this.phase = 'knockdown';
     this.phaseTime = 0;
-    this.kdReplayDone = false;
-    this.slowmo = 0.8;
-    this.slowmoScale = 0.3;
+    this.slowmo = 0.5;
+    this.slowmoScale = 0.35;
     this.cam.shake = 0.25;
     this.excitement = 1;
     this.audio.roar(1.2);
@@ -917,10 +915,10 @@ export class Game {
     this.audio.crack?.();
     this.audio.impact(1.2, 'body');
     this.audio.roar(1.2);
-    this.hitstop = 0.12;
+    this.hitstop = 0.1;
     this.cam.shake = 0.3;
-    this.slowmo = 1.0;
-    this.slowmoScale = 0.25;
+    this.slowmo = 0.6;
+    this.slowmoScale = 0.3;
     this.finish(winner, loser, arm ? 'TKO (bras cassé)' : 'TKO (jambe cassée)');
   }
 
