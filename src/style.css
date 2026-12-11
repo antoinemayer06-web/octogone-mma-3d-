@@ -149,3 +149,7 @@ body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-are
 body.touch .hint { top: 70px; bottom: auto; left: 50%; transform: translateX(-50%); text-align: center; }
 body.touch .hint.fade { opacity: 0; }
 body.touch #fps { display: none; }
+
+.credits { position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; font-size: 10px; color: rgba(255,255,255,0.38); letter-spacing: 0.5px; padding: 0 12px; }
+.credits a { color: rgba(255,255,255,0.55); }
+@media (max-height: 520px) { .credits { display: none; } }

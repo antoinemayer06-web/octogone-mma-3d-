@@ -101,7 +101,15 @@ export function makeChain(upper, lower, end, bendToward) {
   const restDirU = p1.clone().sub(p0).normalize();
   const restDirL = p2.clone().sub(p1).normalize();
   const restBendU = new THREE.Vector3().crossVectors(restDirU, bendToward).normalize();
-  const restBendL = new THREE.Vector3().crossVectors(restDirL, bendToward).normalize();
+  // membre déjà plié au repos (ex. modèle sculpté en garde) : on prend le vrai axe du pli
+  const hinge = new THREE.Vector3().crossVectors(restDirU, restDirL);
+  if (hinge.length() > 0.25) {
+    hinge.normalize();
+    if (hinge.dot(restBendU) < 0) hinge.negate();
+    restBendU.copy(hinge);
+  }
+  // l'axe du pli est commun aux deux os
+  const restBendL = restBendU.clone().addScaledVector(restDirL, -restBendU.dot(restDirL)).normalize();
   return {
     upper, lower, end, restDirU, restDirL, restBendU, restBendL,
     restQU: upper.getWorldQuaternion(new THREE.Quaternion()),

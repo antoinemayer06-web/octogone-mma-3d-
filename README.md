@@ -14,9 +14,20 @@ C'est une **PWA** : sur téléphone, « Ajouter à l'écran d'accueil » install
 - **Joystick (moitié gauche de l'écran)** : droite = avancer, gauche = reculer, haut/bas = tourner autour de l'adversaire.
 - **Boutons à droite** : JAB, CROSS, UPPER, CROCHET, LOW, HIGH, **GARDE** (maintenir), **ESQUIVE** (avec le joystick = pas de côté / en arrière), **II** = pause.
 
+## Crédits des personnages
+- Joueur (coin rouge) : « [MMA Fighter](https://sketchfab.com/3d-models/mma-fighter-c55844c086544f7f9a88915a5ebd4933) » par [3dUVpro](https://sketchfab.com/3dUVpro), licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Adversaire (coin bleu) : « [Mike Tyson boxer](https://sketchfab.com/3d-models/mike-tyson-boxer-732af8bf459a4f76913c7f57cc82088a) » par [3dUVpro](https://sketchfab.com/3dUVpro), licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Modifications : squelette et poids de peau ajoutés automatiquement (`tools/autorig.mjs`), textures de brillance retirées.
+- Arbitre : `Xbot.glb` (dépôt three.js).
+
 ## Personnages réalistes (vos propres modèles 3D)
 Déposez dans `public/models/` un personnage **Mixamo** (squelette Mixamo standard), au format `.fbx` ou `.glb` :
 - `fighter-red.fbx` → votre combattant, `fighter-blue.fbx` → l'adversaire, `fighter.fbx` → les deux.
+
+Un modèle **sans squelette** (statue, ex. Sketchfab) peut aussi servir : `tools/autorig.mjs` lui fabrique un squelette à partir de repères décrits dans `tools/rigs/*.json` :
+```
+node tools/autorig.mjs statue.glb public/models/fighter-red.glb tools/rigs/mma_fighter.json
+```
 
 Le jeu le met automatiquement à la bonne taille, l'anime, lui met des gants et peint dessus le sang et les marques. Sans fichier, le mannequin par défaut est utilisé. Détails : `public/models/LISEZMOI.txt`.
 

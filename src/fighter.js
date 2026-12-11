@@ -76,13 +76,14 @@ export class Fighter {
       ? [opts.skin, 0x111114, 0x2b3a55, 0x111114]
       : [opts.skin, opts.shorts, opts.skin, opts.skin];
     const textured = !!template.userData.textured;
+    const flags = template.userData.flags || {};
     this.materials = [];
     const cache = new Map();
     this.model.traverse((o) => {
       if (!o.isSkinnedMesh) return;
       const conv = (m) => {
         if (!cache.has(m)) {
-          const nm = createFighterMaterial(colors, this.damageMap.texture, textured ? m : null, !this.isReferee);
+          const nm = createFighterMaterial(colors, this.damageMap.texture, textured ? m : null, !this.isReferee && flags.recolor !== false);
           cache.set(m, nm);
           this.materials.push(nm);
         }
@@ -104,11 +105,21 @@ export class Fighter {
       this.rest.modelPos.set(bone, bone.getWorldPosition(new THREE.Vector3()));
     }
     this.ankleH = Math.max(0.05, Math.min(0.13, this.rest.modelPos.get(B.LeftFoot).y));
+    // gardes (cibles des poignets). Gros gants modélisés : le gant dépasse plus du
+    // poignet, on abaisse la garde pour ne pas cacher tout le visage.
+    this.GUARD_L = GUARD_L.clone(); this.GUARD_R = GUARD_R.clone();
+    this.BLOCK_L = BLOCK_L.clone(); this.BLOCK_R = BLOCK_R.clone();
+    if (flags.gloves && B.LeftHandMiddle1) {
+      const reach = this.rest.modelPos.get(B.LeftHandMiddle1).distanceTo(this.rest.modelPos.get(B.LeftHand));
+      const drop = flags.guardDrop ?? THREE.MathUtils.clamp(reach - 0.07, 0, 0.12);
+      for (const g of [this.GUARD_L, this.GUARD_R]) { g.y -= drop; g.z += drop * 0.3; }
+      for (const g of [this.BLOCK_L, this.BLOCK_R]) { g.y -= drop * 0.8; g.z += drop * 0.4; }
+    }
 
     // Doigts repliés (poing) : rotation autour de l'axe doigt x paume (paume vers le bas en pose en T)
     this.curlFingers(this.isReferee ? 0.35 : 1.25);
 
-    if (!this.isReferee) this.addGloves(opts.gloves ?? 0x161616, opts.shorts);
+    if (!this.isReferee && !flags.gloves) this.addGloves(opts.gloves ?? 0x161616, opts.shorts);
 
     this.root.updateMatrixWorld(true);
     this.armL = makeChain(B.LeftArm, B.LeftForeArm, B.LeftHand, V(0, 0, 1));
@@ -140,7 +151,7 @@ export class Fighter {
     this.p = {
       crouch: 0.09, hipsYaw: -0.42, spineYaw: 0.12, leanX: 0.08, leanZ: 0, shiftX: 0, shiftZ: 0,
       headPitch: 0.12, headYaw: 0, headRoll: 0, raiseL: 0, raiseR: 0,
-      handL: GUARD_L.clone(), handR: GUARD_R.clone(), poleL: POLE_L.clone(), poleR: POLE_R.clone(),
+      handL: this.GUARD_L.clone(), handR: this.GUARD_R.clone(), poleL: POLE_L.clone(), poleR: POLE_R.clone(),
     };
     this.react = { pitch: 0, vpitch: 0, yaw: 0, vyaw: 0, roll: 0, vroll: 0, fold: 0, vfold: 0, buckle: 0, vbuckle: 0 };
     this.ragdoll = null;
@@ -671,8 +682,8 @@ export class Fighter {
     let headRoll = 0;
     let raiseL = 0;
     let raiseR = 0;
-    const handL = _hL.copy(GUARD_L);
-    const handR = _hR.copy(GUARD_R);
+    const handL = _hL.copy(this.GUARD_L);
+    const handR = _hR.copy(this.GUARD_R);
     const poleL = _pL.copy(POLE_L);
     const poleR = _pR.copy(POLE_R);
     let kickFoot = null;
@@ -714,8 +725,8 @@ export class Fighter {
       }
     } else if (st === 'idle' || st === 'hit' || st === 'stunned') {
       if (this.blockAmt > 0.01) {
-        handL.lerp(BLOCK_L, this.blockAmt);
-        handR.lerp(BLOCK_R, this.blockAmt);
+        handL.lerp(this.BLOCK_L, this.blockAmt);
+        handR.lerp(this.BLOCK_R, this.blockAmt);
         poleL.lerp(_v3.set(0.15, -1, 0), this.blockAmt);
         poleR.lerp(_v3.set(-0.15, -1, 0), this.blockAmt);
         headPitch += 0.18 * this.blockAmt;
@@ -758,8 +769,8 @@ export class Fighter {
         leanZ += -dir * 0.32 * w;
         leanX += 0.22 * w;
       }
-      handL.copy(BLOCK_L);
-      handR.copy(BLOCK_R);
+      handL.copy(this.BLOCK_L);
+      handR.copy(this.BLOCK_R);
       k = 25;
     } else if (st === 'attack') {
       k = 1000;
@@ -962,7 +973,7 @@ export class Fighter {
 
     if (m.kind === 'punch') {
       const isL = m.limb === 'L';
-      const guard = isL ? GUARD_L : GUARD_R;
+      const guard = isL ? this.GUARD_L : this.GUARD_R;
       const shoulder = (isL ? this.bones.LeftArm : this.bones.RightArm).getWorldPosition(_v3);
       // poignet : un peu avant le centre de la zone pour que le poing touche la surface
       const dir = _v1.subVectors(a.target, shoulder).normalize();
@@ -1031,7 +1042,7 @@ export class Fighter {
         h.lerpVectors(guard, windup, wind);
       }
       // l'autre main protège le menton
-      const otherGuard = isL ? _o.copy(GUARD_R).setY(GUARD_R.y + 0.04) : _o.copy(GUARD_L).setY(GUARD_L.y + 0.03);
+      const otherGuard = isL ? _o.copy(this.GUARD_R).setY(this.GUARD_R.y + 0.04) : _o.copy(this.GUARD_L).setY(this.GUARD_L.y + 0.03);
       if (isL) {
         res.handL = h; res.poleL = pole.normalize();
         res.handR = otherGuard;
@@ -1074,7 +1085,7 @@ export class Fighter {
       res.crouch = body(-0.02, high ? -0.05 : 0.0);
       res.headPitch = body(0.05, high ? 0.25 : 0.12);
       res.handR = _o.set(-0.25, lerp(1.35, 1.05, ext * (1 - rec)), lerp(0.1, -0.2, ext * (1 - rec)));
-      res.handL = _w2.copy(GUARD_L).setY(GUARD_L.y + 0.05);
+      res.handL = _w2.copy(this.GUARD_L).setY(this.GUARD_L.y + 0.05);
     }
     return res;
   }

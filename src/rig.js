@@ -103,6 +103,10 @@ export function prepareTemplate(scene, label = 'modèle') {
     prepareGeometry(o.geometry, out, ref);
   });
   container.userData.textured = textured;
+  // options déclarées dans le fichier (outil tools/autorig.mjs) : gants déjà modélisés, short d'origine
+  const flags = {};
+  scene.traverse((o) => Object.assign(flags, o.userData?.ironcage || {}));
+  container.userData.flags = flags;
   container.userData.label = label;
   return container;
 }

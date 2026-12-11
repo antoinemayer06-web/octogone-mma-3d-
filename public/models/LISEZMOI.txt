@@ -1,7 +1,10 @@
 MODÈLES DES COMBATTANTS
 =======================
 
-Par défaut, le jeu utilise Xbot.glb (mannequin).
+Actuellement :
+  - fighter-red.glb  = « MMA Fighter » par 3dUVpro (Sketchfab), CC BY 4.0
+  - fighter-blue.glb = « Mike Tyson boxer » par 3dUVpro (Sketchfab), CC BY 4.0
+  (squelette ajouté avec tools/autorig.mjs). Xbot.glb = arbitre / secours.
 
 Pour des combattants réalistes, déposez dans CE dossier (public/models) :
   - fighter-red.glb  ou fighter-red.fbx   -> vous (coin rouge)
