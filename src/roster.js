@@ -62,6 +62,10 @@ export const ROSTER = [
 
 export const ROSTER_BY_ID = Object.fromEntries(ROSTER.map((f) => [f.id, f]));
 
+// Classement MFC : on monte en battant les combattants classés, jusqu'au champion
+export const MFC_RANK = { diego: 4, malik: 3, kane: 2, leo: 1, sven: 0 };
+export const rankLabel = (id) => (MFC_RANK[id] === 0 ? 'Champion MFC' : `N°${MFC_RANK[id]} MFC`);
+
 /** Valeur 0..100 pour l'affichage des barres de statistiques. */
 export function statPercent(v) {
   return Math.round(Math.max(0, Math.min(1, (v - 0.65) / 0.6)) * 100);

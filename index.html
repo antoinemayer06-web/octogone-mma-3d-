@@ -4,32 +4,33 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
-    <meta name="description" content="Combat de MMA en 3D dans le navigateur : 3 rounds dans l'octogone, KO, TKO ou décision." />
+    <meta name="description" content="Mayer Fighting Club (MFC) : combat de MMA réaliste en 3D. Monte au classement MFC jusqu'à la ceinture de champion." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="IRONCAGE FC" />
+    <meta name="apple-mobile-web-app-title" content="MFC" />
     <link rel="icon" type="image/png" href="./favicon.png" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
-    <title>IRONCAGE FC — Combat MMA 3D</title>
+    <title>Mayer Fighting Club (MFC) — MMA 3D</title>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <div id="app"></div>
 
     <div id="loading" class="screen">
-      <div class="logo">IRONCAGE <span>FC</span></div>
+      <div class="logo">MAYER <span>FIGHTING CLUB</span></div>
       <div class="loadbar"><div id="loadfill"></div></div>
       <div id="loadtext">Chargement…</div>
     </div>
 
     <div id="menu" class="screen hidden">
-      <div class="logo big">IRONCAGE <span>FC</span></div>
-      <div class="subtitle">Combat MMA 3D — 3 rounds de 2 minutes</div>
+      <div class="logo big">MAYER <span>FIGHTING CLUB</span></div>
+      <div class="subtitle">MFC · combat MMA 3D · monte au classement jusqu'à la ceinture</div>
       <div class="menu-buttons">
         <button id="btn-play" class="primary">Carrière</button>
         <button id="btn-violence" data-setting="violence">Violence : <b></b></button>
         <button id="btn-quality" data-setting="quality">Qualité : <b></b></button>
+        <button id="btn-sound">Son et musique</button>
         <button id="btn-controls">Contrôles</button>
       </div>
       <div class="matchup">
@@ -49,7 +50,7 @@
         </div>
         <div class="sel-vs">VS</div>
         <div class="sel-col blue">
-          <h3>ADVERSAIRE <small>5 niveaux à débloquer</small></h3>
+          <h3>CLASSEMENT MFC <small>bats-les un par un jusqu'à la ceinture de champion</small></h3>
           <div class="sel-list" id="sel-enemy-list"></div>
           <div class="sel-detail" id="sel-enemy-detail"></div>
         </div>
@@ -71,12 +72,35 @@
           <div>Maintenir une frappe</div><div>Coup chargé : plus on maintient, plus il fait mal (mais on est plus exposé)</div>
           <div><kbd>P</kbd></div><div>Attaque spéciale (quand la jauge SPÉCIAL est pleine)</div>
           <div><kbd>Espace</kbd> (maintenir)</div><div>Bloquer (coûte de la stamina)</div>
+          <div><kbd>Espace</kbd> + frappe</div><div>Feinte : le coup s'arrête net, l'adversaire réagit pour rien et s'ouvre</div>
           <div><kbd>Shift</kbd></div><div>Esquiver (+ direction : côté ou arrière). Juste après une esquive réussie : contre-attaque bonus</div>
           <div><kbd>Échap</kbd></div><div>Pause</div>
           <div><kbd>Entrée</kbd></div><div>Passer la pause entre les rounds</div>
         </div>
-        <p class="tip">Plus vous avez d'énergie, plus vous pouvez enchaîner vite (cliquez rapidement). Lever la garde au dernier moment = parade. L'énergie basse rend vos coups lents et faibles.</p>
+        <p class="tip">Plus vous avez d'énergie, plus vous pouvez enchaîner vite (cliquez rapidement). Lever la garde au dernier moment = parade. L'énergie basse rend vos coups lents et faibles. Frapper à la bonne distance fait plus mal ; répéter toujours le même coup fatigue et fait moins mal. Un œil gonflé voit mal les coups qui arrivent de son côté.</p>
         <button id="btn-controls-close" class="primary">OK</button>
+      </div>
+    </div>
+
+    <div id="sound" class="screen modal hidden">
+      <div class="panel">
+        <h2>Son et musique</h2>
+        <label class="slider"><span>Volume général</span><input type="range" min="0" max="100" step="1" data-vol="volMaster" /><output></output></label>
+        <label class="slider"><span>Musique</span><input type="range" min="0" max="100" step="1" data-vol="volMusic" /><output></output></label>
+        <label class="slider"><span>Coups et effets</span><input type="range" min="0" max="100" step="1" data-vol="volSfx" /><output></output></label>
+        <label class="slider"><span>Public</span><input type="range" min="0" max="100" step="1" data-vol="volCrowd" /><output></output></label>
+        <div class="music-src">
+          <span>Musique du jeu</span>
+          <button data-music="mfc">Thème MFC</button>
+          <button data-music="custom">Ma musique</button>
+        </div>
+        <div class="music-file">
+          <span id="music-file-name">Aucun fichier choisi</span>
+          <button id="btn-music-pick">Choisir un fichier…</button>
+          <input type="file" id="music-file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg" hidden />
+        </div>
+        <p class="tip">« Ma musique » : choisis un fichier audio de ton téléphone ou de ton ordinateur. Il reste sur ton appareil (il n'est envoyé nulle part) et le jeu le joue en boucle.</p>
+        <button id="btn-sound-close" class="primary">OK</button>
       </div>
     </div>
 
@@ -91,9 +115,10 @@
           </div>
           <div class="stam"><div class="fill" id="p1-stam"></div></div>
           <div class="spec"><div class="fill" id="p1-spec"></div><span>SPÉCIAL</span></div>
+          <div class="inj" id="p1-inj"></div>
         </div>
         <div class="clockbox">
-          <div class="brand">IRONCAGE FC</div>
+          <div class="brand">MFC</div>
           <div id="hud-clock">2:00</div>
           <div id="hud-round">ROUND 1 / 3</div>
         </div>
@@ -106,6 +131,7 @@
           </div>
           <div class="stam"><div class="fill" id="p2-stam"></div></div>
           <div class="spec"><div class="fill" id="p2-spec"></div><span>SPÉCIAL</span></div>
+          <div class="inj" id="p2-inj"></div>
         </div>
       </div>
       <div id="announce"></div>
@@ -116,9 +142,16 @@
         <div><kbd>D</kbd><kbd>Q</kbd> avancer / reculer · <kbd>Z</kbd><kbd>S</kbd> tourner</div>
         <div id="hint-moves"></div>
         <div>Maintenir = coup chargé · <kbd>P</kbd> spécial</div>
-        <div><kbd>Espace</kbd> bloquer · <kbd>Shift</kbd> esquiver · <kbd>Échap</kbd> pause</div>
+        <div><kbd>Espace</kbd> bloquer (+ frappe = feinte) · <kbd>Shift</kbd> esquiver · <kbd>Échap</kbd> pause</div>
       </div>
       <div id="fps"></div>
+    </div>
+
+    <div id="replay" class="hidden">
+      <div class="lb top"></div>
+      <div class="lb bottom"></div>
+      <div class="tag">REPLAY</div>
+      <div class="skip">Touchez l'écran ou appuyez sur une touche pour passer</div>
     </div>
 
     <div id="touch" class="hidden"></div>
@@ -141,6 +174,7 @@
       <div class="panel">
         <h2>Pause</h2>
         <button id="btn-resume" class="primary">Reprendre</button>
+        <button id="btn-pause-sound">Son et musique</button>
         <button id="btn-pause-controls">Contrôles</button>
         <button id="btn-quit">Quitter vers le menu</button>
       </div>

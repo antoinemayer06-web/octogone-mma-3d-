@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { makeChain, solveTwoBone, setWorldQuat } from './ik.js';
-import { DamageMap, createFighterMaterial } from './damage.js';
+import { createFighterMaterial } from './damage.js';
+import { DamageMap } from './injury.js';
 import { boneKey } from './rig.js';
 import { MOVES } from './moves.js';
 
@@ -78,7 +79,12 @@ export class Fighter {
 
     // Matériaux : couleurs par région (modèle sans texture) ou textures d'origine
     // + texture de dégâts peinte par-dessus
-    this.damageMap = new DamageMap();
+    // blessures (sites préparés une fois par modèle, voir injury.js)
+    let injuryData = null;
+    this.model.traverse((o) => {
+      if (o.isSkinnedMesh && o.geometry.userData.injury) injuryData = o.geometry.userData.injury;
+    });
+    this.damageMap = new DamageMap(injuryData, game.settings?.quality === 'low' ? 512 : 1024);
     const colors = [opts.skin, opts.shorts, opts.skin, opts.skin];
     const textured = !!template.userData.textured;
     const flags = template.userData.flags || {};
@@ -89,18 +95,23 @@ export class Fighter {
       const conv = (m) => {
         if (!cache.has(m) && m.name === 'eyes') cache.set(m, m.clone()); // yeux : pas de marques de coups
         if (!cache.has(m)) {
-          const nm = createFighterMaterial(colors, this.damageMap.texture, textured ? m : null, flags.recolor !== false);
+          const injury = !!(o.geometry.userData.injury && m.map);
+          const nm = createFighterMaterial(colors, this.damageMap.texture, textured ? m : null, flags.recolor !== false, injury);
           cache.set(m, nm);
           this.materials.push(nm);
         }
         return cache.get(m);
       };
       o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+      if (o.geometry.userData.injury && !Array.isArray(o.material) && o.material.userData.injury) {
+        this.skinMesh = o;
+        this.damageMap.bind(o, o.material);
+      }
       o.castShadow = true;
       o.receiveShadow = true;
       o.frustumCulled = false;
     });
-    this.material = this.materials[0];
+    this.material = this.skinMesh ? this.skinMesh.material : this.materials[0];
 
     // Pose de repos (racine à l'identité : monde = espace modèle)
     this.root.updateMatrixWorld(true);
@@ -145,14 +156,15 @@ export class Fighter {
 
     // pieds
     this.feet = [
-      { stance: STANCE_L, yaw: -0.2, planted: new THREE.Vector3(), pos: new THREE.Vector3(), stepping: false, from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 0.18, chain: this.legL, bone: B.LeftFoot, side: 1 },
-      { stance: STANCE_R, yaw: -0.75, planted: new THREE.Vector3(), pos: new THREE.Vector3(), stepping: false, from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 0.18, chain: this.legR, bone: B.RightFoot, side: -1 },
+      { stance: STANCE_L, yaw: -0.2, planted: new THREE.Vector3(), pos: new THREE.Vector3(), stepping: false, from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 0.18, lift: 0.045, chain: this.legL, bone: B.LeftFoot, side: 1 },
+      { stance: STANCE_R, yaw: -0.75, planted: new THREE.Vector3(), pos: new THREE.Vector3(), stepping: false, from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 0.18, lift: 0.045, chain: this.legR, bone: B.RightFoot, side: -1 },
     ];
 
     // paramètres de pose lissés
     this.p = {
       crouch: 0.09, hipsYaw: -0.42, spineYaw: 0.12, leanX: 0.08, leanZ: 0, shiftX: 0, shiftZ: 0,
       headPitch: 0.12, headYaw: 0, headRoll: 0, raiseL: 0, raiseR: 0,
+      pivotL: 0, pivotR: 0, heelL: 0, heelR: 0,
       handL: this.GUARD_L.clone(), handR: this.GUARD_R.clone(), poleL: POLE_L.clone(), poleR: POLE_R.clone(),
     };
     this.react = { pitch: 0, vpitch: 0, yaw: 0, vyaw: 0, roll: 0, vroll: 0, fold: 0, vfold: 0, buckle: 0, vbuckle: 0 };
@@ -186,6 +198,8 @@ export class Fighter {
 
   addGloves(color, accent) {
     const gm = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.05 });
+    this.gloveMat = gm;
+    this.gloveBase = new THREE.Color(color);
     const am = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.5 });
     const geo = new THREE.SphereGeometry(1, 20, 14);
     const cuffGeo = new THREE.CylinderGeometry(0.047, 0.05, 0.07, 16);
@@ -267,6 +281,14 @@ export class Fighter {
     this.sweat = 0;
     this.flash = 0;
     this.bleedTimer = 0;
+    this.moveFatigue = {};
+    this.liverTimer = 0;
+    this.limp = 0;
+    this.limpSide = 1;
+    this.stepPulse = 0;
+    this.limpDip = 0;
+    this.gloveBlood = 0;
+    this.setGloveBlood?.(0);
     this.stats = {
       thrown: 0, landed: 0, significant: 0, head: 0, body: 0, legs: 0, blocked: 0,
       knockdowns: 0, damage: 0, dodges: 0, forwardTime: 0,
@@ -290,7 +312,15 @@ export class Fighter {
   }
 
   legFactor() {
-    return 0.5 + 0.5 * clamp(this.hp.legs / 100, 0, 1);
+    // jambes abîmées (bleus récents aux cuisses / mollets) : déplacements plus lents
+    const inj = Math.max(this.legPenalty(1), this.legPenalty(-1));
+    return (0.5 + 0.5 * clamp(this.hp.legs / 100, 0, 1)) * (1 - 0.3 * inj);
+  }
+
+  /** Gêne d'une jambe (1 = gauche, -1 = droite), de 0 à 1. */
+  legPenalty(side) {
+    const d = this.damageMap;
+    return side > 0 ? d.penalty(['thighOutL', 'thighInL', 'calfL']) : d.penalty(['thighOutR', 'thighInR', 'calfR']);
   }
 
   setState(s) {
@@ -331,6 +361,17 @@ export class Fighter {
     }
   }
 
+  /**
+   * Feinte : on amorce une frappe puis on l'arrête net. L'adversaire réagit pour rien
+   * (garde, esquive) et s'ouvre. Joueur : garder la garde en frappant.
+   */
+  requestFeint(id) {
+    const m = MOVES[id];
+    if (this.state !== 'idle' || !m || m.special || this.stamina < 3) return false;
+    this.startAttack(id, false, true);
+    return true;
+  }
+
   /** Attaque spéciale : seulement quand la jauge est pleine. */
   requestSpecial() {
     if (!this.specialId || this.special < 100) return false;
@@ -349,9 +390,11 @@ export class Fighter {
     return lerp(0.6, 0.06, e * clamp(this.attr.speed, 0.8, 1.2));
   }
 
-  startAttack(id, fromFlurry = false) {
+  startAttack(id, fromFlurry = false, feint = false) {
     const m = MOVES[id];
     if (!m) return;
+    // le joueur feinte en frappant garde levée (comme le modificateur de feinte des jeux de combat)
+    if (this.isPlayer && !this.game.demo && !fromFlurry && !m.special && this.input.block) feint = true;
     if (m.special && !fromFlurry) {
       if (this.special < 100) return;
       this.special = 0;
@@ -366,6 +409,13 @@ export class Fighter {
     }
     const fl = fromFlurry && this.flurry;
     const speed = this.staminaFactor() * this.attr.speed * (this.state === 'stunned' ? 0.8 : 1) * (fl ? 1.35 : 1);
+    // répéter le même coup fatigue les mêmes muscles (comme dans Fight Night Champion) :
+    // il coûte plus cher et fait moins mal
+    const fat = fl ? 0 : this.moveFatigue[id] || 0;
+    const over = Math.max(0, fat - 1.5);
+    if (!fl && !feint) this.moveFatigue[id] = fat + 1;
+    // un œil gonflé gêne la précision
+    const blind = Math.max(this.damageMap.eyePenalty(1), this.damageMap.eyePenalty(-1));
     this.attack = {
       id, m, t: 0, speed,
       s: m.startup / speed, a: m.active / speed, r: m.recovery / speed,
@@ -374,6 +424,7 @@ export class Fighter {
       lunge: m.lunge, charge: 0, charging: false,
       canCharge: !m.special && !fl, special: !!m.special || !!fl,
       counter: this.game.time < this.counterUntil,
+      repK: 1 / (1 + 0.14 * over), accK: 1 - 0.15 * blind, whiff: false, feint,
     };
     if (this.opponent) {
       const o = this.opponent.root.position;
@@ -383,7 +434,15 @@ export class Fighter {
       this.attack.lungeMax = m.lunge + (m.special ? 0.6 : 0.3);
       this.attack.lungeUsed = 0;
     }
-    this.stamina = Math.max(0, this.stamina - (fl ? 1 : m.stamina / this.attr.cardio));
+    if (feint) {
+      // une feinte coûte peu et ne compte pas comme une frappe
+      this.stamina = Math.max(0, this.stamina - 2);
+      this.stats.feints = (this.stats.feints || 0) + 1;
+      this.setState('attack');
+      this.blocking = false;
+      return;
+    }
+    this.stamina = Math.max(0, this.stamina - (fl ? 1 : (m.stamina * (1 + 0.1 * over)) / this.attr.cardio));
     this.lastAttackTime = this.game.time;
     this.stats.thrown++;
     if (this.roundStats) this.roundStats.thrown++;
@@ -397,15 +456,38 @@ export class Fighter {
     this.game.audio?.whoosh(m.kind === 'kick' || m.special ? 0.8 : 0.5);
   }
 
-  /** Puissance finale (charge comprise). */
+  /** Puissance finale (charge comprise) : jusqu'à ×2 pour un coup chargé au maximum. */
   attackPower() {
     const a = this.attack;
-    return a.power * (1 + 0.6 * clamp(a.charge / Fighter.MAX_CHARGE, 0, 1));
+    return a.power * (1 + 1.0 * clamp(a.charge / Fighter.MAX_CHARGE, 0, 1));
   }
 
   static get MAX_CHARGE() {
-    // charge courte : on maintient un peu plus longtemps pour frapper plus fort (jusqu'à +60 %)
+    // charge courte : on maintient un peu plus longtemps pour frapper beaucoup plus fort
     return 0.3;
+  }
+
+  /** Coup dans le vide : le corps part trop loin, plus de fatigue et une récupération plus longue. */
+  onWhiff() {
+    const a = this.attack;
+    if (!a || a.whiff) return;
+    a.whiff = true;
+    const big = a.m.kind === 'kick' || a.charge > 0.12 || a.special;
+    this.stamina = Math.max(0, this.stamina - a.m.stamina * (big ? 0.6 : 0.35));
+    a.r *= big ? 1.35 : 1.15;
+    this.stats.missed = (this.stats.missed || 0) + 1;
+  }
+
+  /** Gants tachés de sang (sang de l'adversaire). */
+  addGloveBlood(k) {
+    this.gloveBlood = Math.min(1, (this.gloveBlood || 0) + k);
+    this.setGloveBlood(this.gloveBlood);
+  }
+
+  setGloveBlood(k) {
+    if (!this.gloveMat) return;
+    this.gloveMat.color.copy(this.gloveBase).lerp(_bloodCol, k * 0.55);
+    this.gloveMat.roughness = 0.45 - k * 0.2;
   }
 
   requestDodge(dir) {
@@ -424,23 +506,44 @@ export class Fighter {
 
   // ------------------------------------------------------------------ dégâts / réactions
   /** Réaction physique d'un coup (secousse de la tête, flexion du corps...). */
-  applyHitReaction(zone, moveId, power, blocked) {
+  /**
+   * fromSide : côté d'où arrive le coup (+1 = gauche du combattant, -1 = droite).
+   * Un crochet tourne la tête dans le sens du coup, un direct la renvoie en arrière,
+   * un uppercut la relève ; un coup au foie plie le corps du côté touché ; un low kick
+   * fait fléchir la jambe touchée.
+   */
+  applyHitReaction(zone, moveId, power, blocked, fromSide = 0) {
     const r = this.react;
     const k = blocked ? 0.35 : 1;
+    const side = fromSide || (Math.random() < 0.5 ? 1 : -1);
+    const p = power * k;
     if (zone === 'head') {
-      if (moveId === 'uppercut') r.vpitch -= 9 * power * k;
-      else if (moveId === 'highkick') {
-        r.vyaw -= 9 * power * k;
-        r.vroll += 7 * power * k;
+      if (moveId === 'uppercut' || moveId === 'knee' || moveId === 'flyingknee') {
+        // menton relevé, tête projetée vers l'arrière
+        r.vpitch -= 10 * p;
+        r.vroll += side * 1.5 * p;
+      } else if (WIDE_HITS.has(moveId)) {
+        // la tête tourne et s'incline à l'opposé de l'impact
+        r.vyaw -= side * 10 * p;
+        r.vroll += side * 6 * p;
+        r.vpitch -= 2.5 * p;
       } else {
-        r.vpitch -= 7 * power * k;
-        r.vyaw += (Math.random() - 0.5) * 4 * power * k;
+        // direct : la tête part en arrière, légèrement de côté
+        r.vpitch -= 8 * p;
+        r.vyaw -= side * 2.5 * p;
+      }
+      // gros coup propre : les genoux fléchissent un instant
+      if (!blocked && power > 0.9) {
+        r.vbuckle += side * (power - 0.9) * 5;
+        r.vfold += (power - 0.9) * 3;
       }
     } else if (zone === 'body') {
-      r.vfold += 7 * power * k;
-      r.vroll += 3 * power * k;
+      // le corps se plie et s'enroule autour de l'impact
+      r.vfold += 8 * p;
+      r.vroll -= side * 4 * p;
     } else {
-      r.vbuckle += 8 * power * k;
+      // la jambe touchée fléchit, le bassin s'affaisse de ce côté
+      r.vbuckle -= side * 9 * p;
     }
     this.flash = blocked ? 0 : Math.min(1, 0.4 + power * 0.4);
   }
@@ -497,6 +600,13 @@ export class Fighter {
       case 'attack': {
         const a = this.attack;
         a.t += dt;
+        // feinte : le geste s'arrête à mi-armé et revient en garde
+        if (!a.feint && this.isPlayer && !this.game.demo && !a.special && a.t < a.s * 0.45 && this.input.block && !a.charging) a.feint = true;
+        if (a.feint && a.t >= a.s * 0.5) {
+          this.attack = null;
+          this.setState('idle');
+          break;
+        }
         // charge : tant que la touche est maintenue, le coup reste armé et gagne en puissance
         const ext0 = a.s * 0.45;
         a.charging = false;
@@ -561,7 +671,7 @@ export class Fighter {
     this.updateReact(dt);
 
     if (this.ragdoll && this.ragdoll.active) {
-      this.ragdoll.applyToBones();
+      this.ragdoll.applyToBones(dt);
     } else if (this.state === 'getup') {
       this.pose(dt);
       this.blendFromSnapshot();
@@ -569,7 +679,7 @@ export class Fighter {
       this.pose(dt);
     }
     this.applyBreaks(dt);
-    this.damageMap.update();
+    this.damageMap.update(dt);
   }
 
   /**
@@ -608,8 +718,18 @@ export class Fighter {
     const attacking = this.state === 'attack' || this.game.time - this.lastAttackTime < 0.5;
     let regen = attacking ? 2 : this.blocking ? 5 : 13;
     if (this.state === 'down' || this.state === 'ko') regen = 4;
-    this.maxStamina = clamp(55 + 0.45 * this.hp.body, 40, 100);
+    // nez cassé / en sang : respiration plus difficile, récupération plus lente
+    regen *= 1 - 0.35 * this.damageMap.penalty(['nose']);
+    // côtes et foie touchés : réserve d'énergie plus petite
+    const bodyInj = this.damageMap.penalty(['liver', 'ribsL', 'ribsR', 'solar']);
+    this.maxStamina = clamp(55 + 0.45 * this.hp.body - 14 * bodyInj, 35, 100);
     this.stamina = Math.min(this.maxStamina, this.stamina + regen * this.attr.cardio * dt);
+    for (const k in this.moveFatigue) this.moveFatigue[k] = Math.max(0, this.moveFatigue[k] - dt * 0.45);
+    // boiterie : jambe la plus touchée
+    const lpL = this.legPenalty(1);
+    const lpR = this.legPenalty(-1);
+    this.limp = Math.max(lpL, lpR, 1 - this.hp.legs / 100 > 0.6 ? 0.5 : 0);
+    this.limpSide = lpL >= lpR ? 1 : -1;
     this.daze = Math.max(0, this.daze - dt * 10);
     this.unansweredTimer += dt;
     if (this.unansweredTimer > 1.5 && this.unanswered > 0) {
@@ -618,14 +738,16 @@ export class Fighter {
     }
     this.sweat = Math.min(1, this.sweat + dt * 0.006);
     // les coupures saignent
-    const cuts = this.damageMap.cuts.length;
-    if (cuts && this.game.violence !== 'off') {
-      this.bleedTimer -= dt;
-      if (this.bleedTimer <= 0) {
-        this.bleedTimer = 1.6 / cuts;
-        this.damageMap.bleed(this.game.violence === 'full' ? 1 : 0.5);
-        const head = this.headCenter(_v3);
-        this.game.fx?.drip(head, this.game.violence);
+    // les coupures saignent : gouttes qui tombent sur la toile
+    if (this.game.violence !== 'off') {
+      const cuts = this.damageMap.bleedingCuts();
+      if (cuts.length) {
+        this.bleedTimer -= dt;
+        if (this.bleedTimer <= 0) {
+          const c = cuts[Math.floor(Math.random() * cuts.length)];
+          this.bleedTimer = (1.8 + Math.random()) / (cuts.length * (0.5 + c.bleed));
+          this.game.fx?.drip(this.damageMap.siteWorld(c.site, _v3), this.game.violence);
+        }
       }
     }
   }
@@ -655,7 +777,7 @@ export class Fighter {
       s /= len;
     }
     // déplacements réalistes : pas de course dans la cage, pas chassés courts
-    let speed = (f > 0.1 ? 1.35 : 1.15) * this.legFactor() * (0.75 + 0.25 * this.staminaFactor());
+    let speed = (f > 0.1 ? 1.25 : 1.1) * this.legFactor() * (0.75 + 0.25 * this.staminaFactor());
     const sideK = 0.55; // déplacement latéral plus léger
     let mult = 1;
     switch (this.state) {
@@ -665,13 +787,23 @@ export class Fighter {
       case 'dodge': case 'down': case 'ko': case 'getup': case 'collapse': mult = 0; break;
       default: mult = this.blocking ? 0.5 : 1;
     }
-    const desired = _v3.set(0, 0, 0).addScaledVector(fwd, f * speed * mult).addScaledVector(left, s * speed * sideK * mult);
+    // chaque pas pousse le corps (appui puis glissé) au lieu d'un déplacement continu de patineur
+    const pulse = 0.82 + 0.36 * this.stepPulse;
+    const desired = _v3.set(0, 0, 0).addScaledVector(fwd, f * speed * mult * pulse).addScaledVector(left, s * speed * sideK * mult * pulse);
+    // tourner autour de l'adversaire : on garde la même distance (arc de cercle, pas une tangente)
+    if (opp && Math.abs(s) > 0.05 && mult > 0) {
+      const d = Math.hypot(opp.root.position.x - root.position.x, opp.root.position.z - root.position.z);
+      const vt = s * speed * sideK * mult;
+      // (le corps se tourne vers l'adversaire avec un léger retard : sans correction il s'éloignerait)
+      desired.addScaledVector(fwd, (0.09 * vt * vt) / Math.max(0.8, d));
+    }
     if (this.state === 'stunned') {
       desired.addScaledVector(left, Math.sin(this.t * 2.3) * 0.5).addScaledVector(fwd, Math.sin(this.t * 1.3) * 0.3);
     }
-    // inertie : on accélère / freine comme un vrai corps
-    this.moveVel.x = damp(this.moveVel.x, desired.x, 7, dt);
-    this.moveVel.z = damp(this.moveVel.z, desired.z, 7, dt);
+    // inertie : départ explosif, arrêt net (appuis plantés), comme un vrai combattant
+    const accel = desired.lengthSq() > this.moveVel.lengthSq() ? 9 : 11;
+    this.moveVel.x = damp(this.moveVel.x, desired.x, accel, dt);
+    this.moveVel.z = damp(this.moveVel.z, desired.z, accel, dt);
     if (f > 0.3 && mult > 0) this.stats.forwardTime += dt;
     if (this.roundStats && f > 0.3 && mult > 0) this.roundStats.forwardTime += dt;
 
@@ -827,15 +959,24 @@ export class Fighter {
     const poleR = _pR.copy(POLE_R);
     let kickFoot = null;
     let kickRes = null;
+    // sur l'avant-pied quand on est frais (talon arrière levé), à plat quand on est fatigué
+    let pivotL = 0;
+    let pivotR = 0;
+    let heelL = 0.05 * (1 - fatigue);
+    let heelR = 0.28 * (1 - fatigue);
     let k = 12; // vitesse de lissage
     let worldHandL = false;
     let worldHandR = false;
     let exactL = false;
     let exactR = false;
 
-    // respiration / rebond
-    const bounce = Math.sin(this.t * Math.PI * 2 * 1.5) * (0.01 + fatigue * 0.012);
+    // rebond sur l'avant-pied quand on est frais, à plat (et souffle court) quand on est fatigué
+    const bounce = Math.sin(this.t * Math.PI * 2 * (1.5 - 0.35 * fatigue)) * (0.004 + 0.009 * (1 - fatigue) + fatigue * 0.004);
     crouch += bounce;
+    if (this.limpDip > 0) {
+      crouch += this.limpDip * 0.045;
+      leanZ -= this.limpSide * this.limpDip * 0.08;
+    }
     {
       handL.y -= fatigue * 0.12;
       handR.y -= fatigue * 0.1;
@@ -906,6 +1047,11 @@ export class Fighter {
       raiseL += res.raiseL;
       raiseR += res.raiseR;
       headPitch += res.headPitch;
+      shiftZ += res.shiftZ;
+      pivotL += res.pivotL;
+      pivotR += res.pivotR;
+      heelL = Math.max(heelL, res.heelL);
+      heelR = Math.max(heelR, res.heelR);
       if (res.handL) handL.copy(res.handL);
       if (res.handR) handR.copy(res.handR);
       exactL = this.attack.m.limb === 'L';
@@ -946,6 +1092,10 @@ export class Fighter {
       this.yawOffset = 0;
       this.airY = damp(this.airY, 0, 20, dt);
     }
+    if (st === 'stunned' || st === 'collapse' || st === 'getup' || st === 'dodge') {
+      heelL = 0;
+      heelR = 0;
+    }
 
     // réactions aux coups
     const r = this.react;
@@ -975,6 +1125,10 @@ export class Fighter {
     P.headRoll = damp(P.headRoll, headRoll, Math.max(k, 14), dt);
     P.raiseL = damp(P.raiseL, raiseL, k, dt);
     P.raiseR = damp(P.raiseR, raiseR, k, dt);
+    P.pivotL = damp(P.pivotL, pivotL, k, dt);
+    P.pivotR = damp(P.pivotR, pivotR, k, dt);
+    P.heelL = damp(P.heelL, heelL, k, dt);
+    P.heelR = damp(P.heelR, heelR, k, dt);
     const kh = worldHandL ? 1000 : k;
     const khr = worldHandR ? 1000 : k;
     dampVec(P.handL, handL, kh, dt);
@@ -1020,16 +1174,21 @@ export class Fighter {
     for (const f of this.feet) {
       const kick = kickFoot && f.side === -1;
       const custom = kick && kickRes && kickRes.footPole;
+      // pivot sur l'avant-pied (frappes) et talon levé : la cheville monte, la pointe reste au sol
+      const piv = kick ? 0 : f.side > 0 ? P.pivotL : P.pivotR;
+      const heel = kick || f.stepping ? 0 : clamp(f.side > 0 ? P.heelL : P.heelR, 0, 1);
       const pole = custom ? _v3.copy(kickRes.footPole) : _v3.set(f.side * 0.25, kick ? 0.6 : 0, 1);
-      _q1.setFromAxisAngle(_yAxis, ry + (kick && !custom ? 0.6 : custom && kickRes.footPoleAbs ? 0 : f.yaw * 0.5));
+      _q1.setFromAxisAngle(_yAxis, ry + (kick && !custom ? 0.6 : custom && kickRes.footPoleAbs ? 0 : f.yaw * 0.5 + piv * 0.7));
       pole.applyQuaternion(_q1);
-      solveTwoBone(f.chain, f.pos, pole, rootQ);
+      const tgt = heel > 0.001 ? _ft.copy(f.pos).setY(f.pos.y + heel * 0.06) : f.pos;
+      solveTwoBone(f.chain, tgt, pole, rootQ);
       if (custom) {
         _q2.setFromAxisAngle(_yAxis, ry + kickRes.footYaw);
         _q2.multiply(_q1.setFromAxisAngle(V3X, kickRes.footPitch));
       } else {
-        _q2.setFromAxisAngle(_yAxis, ry + f.yaw + (kick ? 1.2 : 0));
+        _q2.setFromAxisAngle(_yAxis, ry + f.yaw + piv + (kick ? 1.2 : 0));
         if (kick) _q2.multiply(_q1.setFromAxisAngle(V3X, 0.9));
+        else if (heel > 0.001) _q2.multiply(_q1.setFromAxisAngle(V3X, heel * 0.45));
       }
       this.setFrameRot(f.bone, _q2);
       f.bone.updateMatrixWorld(true);
@@ -1048,9 +1207,18 @@ export class Fighter {
     }
   }
 
+  /**
+   * Jeu de jambes : pas glissés (« step-drag »). Le pied du côté où l'on va part le premier
+   * (pied avant pour avancer, pied arrière pour reculer, pied gauche pour aller à gauche...),
+   * l'autre suit sans jamais croiser. Pas rasants et rapides quand on est frais, plus lents et
+   * à plat quand on est fatigué ; une jambe abîmée fait boiter.
+   */
   updateFeet(dt, kickFoot) {
     const vel = _v2.copy(this.moveVel);
     const speed = vel.length();
+    const fatigue = 1 - clamp(this.stamina / 35, 0, 1);
+    let pulse = 0;
+    this.limpDip = 0;
     for (const f of this.feet) {
       if (kickFoot && f.side === -1) {
         f.pos.copy(kickFoot);
@@ -1062,7 +1230,10 @@ export class Fighter {
         f.t += dt / f.dur;
         const t = Math.min(1, f.t);
         f.pos.lerpVectors(f.from, f.to, easeInOut(t));
-        f.pos.y = this.ankleH + Math.sin(t * Math.PI) * 0.07;
+        f.pos.y = this.ankleH + Math.sin(t * Math.PI) * f.lift;
+        pulse = Math.max(pulse, Math.sin(t * Math.PI));
+        // boiterie : quand la bonne jambe avance, tout le poids est sur la jambe blessée
+        if (this.limp > 0.3 && f.side !== this.limpSide) this.limpDip = Math.max(this.limpDip, Math.sin(t * Math.PI) * this.limp);
         if (t >= 1) {
           f.stepping = false;
           f.planted.copy(f.to);
@@ -1072,28 +1243,45 @@ export class Fighter {
         f.pos.copy(f.planted);
       }
     }
+    this.stepPulse = pulse;
     const grounded = this.state === 'getup';
+    // direction du déplacement dans le repère du combattant
+    const lv = this.root.worldToLocal(_v1.copy(this.root.position).add(vel));
+    lv.y = 0;
+    const moving = speed > 0.15;
     // déclenche un pas si le pied est trop loin de sa position idéale
     let best = null;
+    let bestScore = -Infinity;
     let bestErr = 0;
     for (const f of this.feet) {
       if (f.stepping || (kickFoot && f.side === -1)) continue;
+      // pied « meneur » : celui qui est du côté où l'on va
+      const lead = moving ? f.stance.x * lv.x + f.stance.z * lv.z : 0;
+      const reach = moving ? (lead > 0 ? 0.22 : 0.08) : 0.14;
       const desired = this.root.localToWorld(_v3.copy(f.stance).setY(this.ankleH).add(_v1.set(this.p.shiftX * 0.5, 0, 0)));
-      desired.addScaledVector(vel, 0.14);
+      desired.addScaledVector(vel, reach);
       const err = desired.distanceTo(f.planted);
-      if (err > (grounded ? 0.05 : 0.1) && err > bestErr) {
-        bestErr = err;
-        best = f;
-        f._desired = (f._desired || new THREE.Vector3()).copy(desired);
+      if (err > (grounded ? 0.05 : moving ? 0.08 : 0.1)) {
+        const score = err + (lead > 0 ? 0.12 : 0);
+        if (score > bestScore) {
+          bestScore = score;
+          bestErr = err;
+          best = f;
+          f._desired = (f._desired || new THREE.Vector3()).copy(desired);
+        }
       }
     }
     const other = best && this.feet[best === this.feet[0] ? 1 : 0];
-    if (best && (!other.stepping || bestErr > 0.28)) {
+    if (best && (!other.stepping || bestErr > 0.32)) {
       best.stepping = true;
       best.t = 0;
-      best.dur = clamp(0.2 - speed * 0.025, 0.12, 0.2);
+      const limping = this.limp > 0.3 && best.side === this.limpSide;
+      best.dur = clamp(0.2 - speed * 0.025, 0.12, 0.2) * (1 + 0.35 * fatigue) * (limping ? 1 + 0.5 * this.limp : 1);
+      best.lift = (0.045 - 0.02 * fatigue) * (limping ? 0.6 : 1);
       best.from.copy(best.planted);
       best.to.copy(best._desired);
+      // jambe blessée : pas plus court
+      if (limping) best.to.lerp(best.from, 0.3 * this.limp);
       this.game.audio?.step(this);
     }
   }
@@ -1107,6 +1295,8 @@ export class Fighter {
     res.raiseL = 0; res.raiseR = 0; res.headPitch = 0; res.air = 0; res.yawOffset = 0;
     res.handL = null; res.handR = null; res.poleL = null; res.poleR = null; res.foot = null;
     res.footPole = null; res.footYaw = 0; res.footPitch = 0; res.footPoleAbs = false;
+    // transfert du poids (shiftZ), pivot des pieds sur l'avant-pied et talons levés
+    res.shiftZ = 0; res.pivotL = 0; res.pivotR = 0; res.heelL = 0; res.heelR = 0;
 
     const ext0 = a.s * 0.45;
     // poids des phases
@@ -1151,6 +1341,8 @@ export class Fighter {
           res.leanX = body(0.03, 0.1);
           res.raiseL = body(0.2, 0.6);
           res.headPitch = body(0.05, 0.1);
+          res.shiftZ = body(0, 0.05);
+          res.heelR = body(0.1, 0.35);
           break;
         case 'cross':
           windup = _w.set(-0.12, 1.38, 0.08);
@@ -1161,6 +1353,11 @@ export class Fighter {
           res.raiseR = body(0.1, 0.6);
           res.crouch = body(0.02, 0.04);
           res.shiftX = body(0, 0.05);
+          // pied arrière qui pivote, talon levé : la hanche passe devant
+          res.shiftZ = body(-0.02, 0.08);
+          res.pivotR = body(0.1, 0.85);
+          res.heelR = body(0.3, 1);
+          res.pivotL = body(0, 0.1);
           break;
         case 'hook':
           // crochet à la tête : coude à hauteur d'épaule, trajectoire horizontale
@@ -1173,6 +1370,11 @@ export class Fighter {
           res.crouch = body(0.03, 0.05);
           res.leanX = body(0.03, 0.1);
           res.raiseL = body(0.25, 0.75);
+          // pivot sur le pied avant (talon vers l'extérieur)
+          res.pivotL = body(0.15, -0.75);
+          res.heelL = body(0.1, 0.8);
+          res.shiftX = body(0.02, -0.04);
+          res.shiftZ = body(0.02, 0.02);
           break;
         case 'bodyhook':
           windup = _w.set(0.32, 1.25, 0.16);
@@ -1184,6 +1386,9 @@ export class Fighter {
           res.crouch = body(0.06, 0.12);
           res.leanX = body(0.05, 0.14);
           res.raiseL = body(0.1, 0.4);
+          res.pivotL = body(0.1, -0.6);
+          res.heelL = body(0.1, 0.6);
+          res.shiftX = body(0.03, -0.03);
           break;
         case 'overhand':
           // coup en arc par-dessus la garde
@@ -1196,6 +1401,10 @@ export class Fighter {
           res.leanZ = body(0.1, -0.22);
           res.crouch = body(0, 0.08);
           res.raiseR = body(0.35, 0.8);
+          res.shiftZ = body(-0.03, 0.1);
+          res.pivotR = body(0.15, 1);
+          res.heelR = body(0.4, 1);
+          res.pivotL = body(0, 0.15);
           break;
         case 'haymaker':
           // très large crochet arrière, tout le poids du corps
@@ -1208,6 +1417,10 @@ export class Fighter {
           res.leanX = body(-0.02, 0.24);
           res.crouch = body(0.02, 0.08);
           res.raiseR = body(0.3, 0.65);
+          res.shiftZ = body(-0.04, 0.1);
+          res.pivotR = body(0.2, 1.1);
+          res.heelR = body(0.4, 1);
+          res.pivotL = body(0, 0.2);
           break;
         case 'superman': {
           // impulsion sur la jambe arrière, saut vers l'avant et direct du droit
@@ -1219,6 +1432,7 @@ export class Fighter {
           res.raiseR = body(0.2, 0.7);
           res.crouch = body(0.14, -0.04);
           res.air = Math.sin(clamp(ext, 0, 1) * Math.PI * 0.5) * (1 - rec) * 0.2;
+          res.shiftZ = body(-0.05, 0.12);
           break;
         }
         case 'uppercut':
@@ -1231,6 +1445,10 @@ export class Fighter {
           res.leanZ = body(0.2, -0.05);
           res.crouch = body(0.1, -0.03);
           res.leanX = body(0.1, 0.05);
+          // le genou arrière plie, la hanche monte en pivotant
+          res.shiftZ = body(-0.03, 0.04);
+          res.pivotR = body(0.1, 0.6);
+          res.heelR = body(0.3, 0.8);
           break;
       }
       windup.y -= ch * 0.03;
@@ -1239,6 +1457,14 @@ export class Fighter {
       const h = _h;
       if (rec > 0) {
         h.lerpVectors(impactL, guard, rec);
+        if (a.whiff) {
+          // coup dans le vide : le bras et le corps partent trop loin avant de revenir
+          const o = Math.sin(clamp(rec / 0.45, 0, 1) * Math.PI);
+          h.addScaledVector(_wd.subVectors(impactL, windup).setY(0).normalize(), 0.13 * o);
+          res.leanX += 0.1 * o;
+          res.hipsYaw += (isL ? -0.12 : 0.18) * o;
+          res.shiftZ += 0.05 * o;
+        }
       } else if (ext > 0) {
         if (ctrl) {
           const t = ext;
@@ -1281,6 +1507,9 @@ export class Fighter {
       res.leanZ = body(0.08, -0.12);
       res.crouch = body(0.03, 0.05);
       res.raiseR = body(0.4, 0.9);
+      res.shiftZ = body(0, 0.06);
+      res.pivotR = body(0.15, 0.8);
+      res.heelR = body(0.3, 0.9);
     } else if (m.kind === 'knee') {
       // genou de la jambe arrière, mains qui tirent vers le bas (clinch) ; genou volant = saut
       const flying = a.id === 'flyingknee';
@@ -1312,6 +1541,12 @@ export class Fighter {
       res.leanX = body(-0.05, -0.28);
       res.crouch = body(0.02, -0.06);
       res.headPitch = body(0.05, 0.2);
+      res.shiftZ = body(0.06, 0.12);
+      res.shiftX = body(0.03, 0.06);
+      if (!flying) {
+        res.pivotL = body(0.1, 0.35);
+        res.heelL = body(0.3, 0.8);
+      }
       if (flying) res.air = Math.sin(clamp((a.t - ext0) / (a.s + a.a - ext0), 0, 1) * Math.PI * 0.6) * (1 - rec) * 0.42;
       // mains : clinch (tirent la tête adverse) ou équilibre pendant le saut
       const hy = lerp(this.GUARD_L.y, 1.5, ext * (1 - rec));
@@ -1374,8 +1609,14 @@ export class Fighter {
         f.lerpVectors(start, chamber, wind);
         f.y = Math.max(f.y, this.ankleH);
       }
+      // coup de pied dans le vide : la jambe continue sa course, le corps tourne avec elle
+      const wo = a.whiff && rec > 0 ? Math.sin(clamp(rec / 0.55, 0, 1) * Math.PI) : 0;
+      if (wo) {
+        f.x -= 0.32 * wo;
+        f.z -= 0.1 * wo;
+      }
       res.foot = this.root.localToWorld(_kf.copy(f));
-      res.hipsYaw = body(0.4, [0.9, 1.05, 1.25][level]);
+      res.hipsYaw = body(0.4, [0.9, 1.05, 1.25][level]) + 0.45 * wo;
       res.spineYaw = body(0.1, [-0.1, -0.15, -0.2][level]);
       res.leanX = body(-0.08, [-0.12, -0.22, -0.32][level]);
       res.leanZ = body(-0.12, [-0.2, -0.32, -0.45][level]);
@@ -1384,6 +1625,11 @@ export class Fighter {
       res.headPitch = body(0.05, [0.12, 0.18, 0.25][level]);
       res.handR = _o.set(-0.25, lerp(1.35, 1.05, ext * (1 - rec)), lerp(0.1, -0.2, ext * (1 - rec)));
       res.handL = _w2.copy(this.GUARD_L).setY(this.GUARD_L.y + 0.05);
+      // le pied d'appui pivote (talon vers la cible) et le poids passe sur la jambe avant
+      res.pivotL = body(0.3, [1.0, 1.25, 1.45][level]);
+      res.heelL = body(0.2, [0.45, 0.6, 0.75][level]);
+      res.shiftZ = body(0.05, 0.1);
+      res.leanZ -= 0.1 * wo;
     }
     return res;
   }
@@ -1491,6 +1737,7 @@ const SNAP_BONES = [
   'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot',
 ];
 
+const _bloodCol = new THREE.Color(0x4a0306);
 const V3X = new THREE.Vector3(1, 0, 0);
 const V3Z = new THREE.Vector3(0, 0, 1);
 const _hL = new THREE.Vector3();
@@ -1510,6 +1757,10 @@ const _fp = new THREE.Vector3();
 const _ha = new THREE.Vector3();
 const _hb = new THREE.Vector3();
 const _res = {};
+// frappes qui arrivent sur le côté de la tête
+const WIDE_HITS = new Set(['hook', 'overhand', 'haymaker', 'elbow', 'highkick', 'spinkick']);
+const _wd = new THREE.Vector3();
+const _ft = new THREE.Vector3();
 
 function dampVec(v, t, k, dt) {
   const f = 1 - Math.exp(-k * dt);

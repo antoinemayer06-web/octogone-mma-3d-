@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { prepareGeometry } from './damage.js';
+import { prepareInjuries } from './injury.js';
 
 // ---------------------------------------------------------------------------
 // Normalisation d'un modèle humanoïde importé (squelette au nommage Mixamo,
@@ -84,6 +85,7 @@ export function prepareTemplate(scene, label = 'modèle') {
 
   let textured = false;
   const v = new THREE.Vector3();
+  const restOf = new Map();
   scene.traverse((o) => {
     if (!o.isSkinnedMesh) return;
     o.frustumCulled = false;
@@ -100,8 +102,33 @@ export function prepareTemplate(scene, label = 'modèle') {
       out[i * 3 + 1] = v.y;
       out[i * 3 + 2] = v.z;
     }
+    restOf.set(o, out);
     prepareGeometry(o.geometry, out, ref);
   });
+  // blessures : sites anatomiques repérés à partir des yeux et des os (modèles texturés)
+  const eyes = [];
+  for (const [o, out] of restOf) {
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (m?.name !== 'eyes') continue;
+    const c = new THREE.Vector3();
+    for (let i = 0; i < out.length; i += 3) c.add(v.set(out[i], out[i + 1], out[i + 2]));
+    eyes.push(c.divideScalar(out.length / 3));
+  }
+  let skin = null;
+  for (const [o] of restOf) {
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (m?.map && o.geometry.attributes.uv && (!skin || o.geometry.attributes.position.count > skin.geometry.attributes.position.count)) skin = o;
+  }
+  if (skin && eyes.length === 2) {
+    eyes.sort((a, b) => b.x - a.x); // gauche du combattant (+X) d'abord
+    const b = {};
+    for (const n of ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'LeftForeArm', 'LeftHand', 'RightForeArm', 'RightHand']) b[n] = B(n);
+    try {
+      prepareInjuries(skin, restOf.get(skin), { eyeL: eyes[0], eyeR: eyes[1], b }, boneKey);
+    } catch (e) {
+      console.warn('Blessures non préparées :', e);
+    }
+  }
   container.userData.textured = textured;
   // options déclarées dans le fichier (outil tools/humans/build.py) : gants modélisés ou non, recoloration du short
   const flags = {};

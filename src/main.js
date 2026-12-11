@@ -7,7 +7,7 @@ import { Audio } from './audio.js';
 import { SLOT_KEYS, SPECIAL_KEY } from './moves.js';
 import { initSelect, selectedPair } from './select.js';
 import { recordResult } from './career.js';
-import { LEVELS } from './roster.js';
+import { LEVELS, rankLabel } from './roster.js';
 import { prepareTemplate } from './rig.js';
 import { initTouch, isTouchDevice } from './touch.js';
 
@@ -45,6 +45,11 @@ addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
   if (!inGame()) return;
+  // replay en cours : n'importe quelle touche le passe
+  if (game.replay?.playing && k !== 'escape' && !e.repeat) {
+    game.replay.skip();
+    return;
+  }
   if (k === 'escape') {
     togglePause();
     return;
@@ -73,6 +78,11 @@ addEventListener('blur', () => {
   if (game) for (let i = 0; i < SLOT_KEYS.length; i++) game.playerRelease(i);
 });
 
+// toucher l'écran pendant un replay : on le passe
+addEventListener('pointerdown', () => {
+  if (inGame() && game.replay?.playing && !game.paused) game.replay.skip();
+}, true);
+
 // ------------------------------------------------------------------ menu
 function refreshMenu() {
   for (const btn of document.querySelectorAll('[data-setting]')) {
@@ -94,7 +104,7 @@ for (const btn of document.querySelectorAll('[data-setting]')) {
 function refreshMatchup() {
   const { player, enemy } = selectedPair();
   $('menu-p1').textContent = `${player.name} (vous)`;
-  $('menu-p2').innerHTML = `${enemy.name} <em class="lvl lvl-${enemy.level}">${LEVEL_LABEL[enemy.level]}</em>`;
+  $('menu-p2').innerHTML = `${enemy.name} <em class="lvl lvl-${enemy.level}">${rankLabel(enemy.id)}</em>`;
 }
 $('btn-controls').onclick = () => $('controls').classList.remove('hidden');
 $('btn-controls-close').onclick = () => $('controls').classList.add('hidden');
@@ -126,6 +136,98 @@ $('btn-career').onclick = () => {
   menuSelect.open();
   showMenuPair();
 };
+
+// ------------------------------------------------------------------ son et musique
+function applyAudioSettings() {
+  audio.setVolumes({ master: settings.volMaster, music: settings.volMusic, sfx: settings.volSfx, crowd: settings.volCrowd });
+}
+applyAudioSettings();
+audio.musicSource = settings.musicSource;
+audio.musicMode = 'menu';
+
+// les navigateurs n'autorisent le son qu'après un premier geste (toucher, clic, touche)
+const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click'];
+function unlockAudio() {
+  audio.init();
+  if (audio.ctx && audio.ctx.state === 'running') for (const ev of UNLOCK_EVENTS) removeEventListener(ev, unlockAudio, true);
+}
+for (const ev of UNLOCK_EVENTS) addEventListener(ev, unlockAudio, true);
+// retour sur l'onglet : on relance le son si le téléphone l'a coupé
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && audio.ctx && audio.ctx.state !== 'running') {
+    for (const ev of UNLOCK_EVENTS) addEventListener(ev, unlockAudio, true);
+  }
+});
+
+let customName = null;
+audio.customMusicName().then((n) => {
+  customName = n;
+  // musique perso mémorisée mais plus disponible : retour au thème
+  if (!n && settings.musicSource === 'custom') {
+    settings.musicSource = 'mfc';
+    audio.musicSource = 'mfc';
+    saveSettings();
+  }
+});
+
+function refreshSound() {
+  for (const r of document.querySelectorAll('[data-vol]')) {
+    r.value = Math.round(settings[r.dataset.vol] * 100);
+    r.nextElementSibling.textContent = r.value;
+  }
+  for (const b of document.querySelectorAll('[data-music]')) b.classList.toggle('on', settings.musicSource === b.dataset.music);
+  $('music-file-name').textContent = customName ? `Ma musique : ${customName}` : 'Aucun fichier choisi';
+}
+for (const r of document.querySelectorAll('[data-vol]')) {
+  r.addEventListener('input', () => {
+    settings[r.dataset.vol] = r.value / 100;
+    r.nextElementSibling.textContent = r.value;
+    applyAudioSettings();
+  });
+  r.addEventListener('change', () => {
+    saveSettings();
+    if (r.dataset.vol === 'volSfx') audio.impact(0.6, 'head');
+  });
+}
+for (const b of document.querySelectorAll('[data-music]')) {
+  b.onclick = () => {
+    const src = b.dataset.music;
+    if (src === 'custom' && !customName) {
+      $('music-file').click(); // pas encore de fichier : on en choisit un
+      return;
+    }
+    settings.musicSource = src;
+    saveSettings();
+    audio.init();
+    audio.setMusicSource(src);
+    refreshSound();
+  };
+}
+$('btn-music-pick').onclick = () => $('music-file').click();
+$('music-file').onchange = async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  $('music-file-name').textContent = 'Chargement de la musique…';
+  try {
+    await audio.setCustomMusic(file);
+    customName = file.name;
+    settings.musicSource = 'custom';
+    saveSettings();
+    refreshSound();
+  } catch (err) {
+    console.warn(err);
+    refreshSound();
+    $('music-file-name').textContent = 'Ce fichier ne peut pas être lu. Essaie un MP3 ou un M4A.';
+  }
+};
+const openSound = () => {
+  refreshSound();
+  $('sound').classList.remove('hidden');
+};
+$('btn-sound').onclick = openSound;
+$('btn-pause-sound').onclick = openSound;
+$('btn-sound-close').onclick = () => $('sound').classList.add('hidden');
 
 // ------------------------------------------------------------------ tactile
 const touchMode = isTouchDevice();
@@ -175,12 +277,15 @@ function togglePause(force) {
   if (game.phase === 'stoppage' || $('end').classList.contains('hidden') === false) return;
   game.paused = v;
   $('pause').classList.toggle('hidden', !v);
+  if (!v) $('sound').classList.add('hidden');
+  audio.setMusicMode(v ? 'break' : game.musicModeFor());
   if (v) hud.showControlsHint(true);
 }
 
 function toMenu() {
   if (game) game.paused = true;
-  for (const id of ['pause', 'end', 'break', 'controls']) $(id).classList.add('hidden');
+  audio.setMusicMode('menu');
+  for (const id of ['pause', 'end', 'break', 'controls', 'sound']) $(id).classList.add('hidden');
   showHud(false);
   $('menu').classList.remove('hidden');
   menuMode = true;
@@ -199,6 +304,7 @@ function createGame() {
   game = new Game({
     renderer, templates, settings: { ...settings }, profiles: selectedPair(), audio, hud,
     onEnd: (report) => {
+      audio.setMusicMode('menu');
       renderEndScreen(report);
       // carrière : points gagnés, niveau suivant débloqué
       const el = $('end-career');
@@ -206,7 +312,8 @@ function createGame() {
       if (!params.has('demo')) {
         const won = report.result.winner === report.player;
         const r = recordResult(report.enemy.profile, won);
-        el.textContent = `+${r.pts} point${r.pts > 1 ? 's' : ''} à dépenser dans « Carrière »` +
+        el.textContent = (r.champion ? '🏆 NOUVEAU CHAMPION MFC ! ' : r.promoted ? `Classement : ${r.rankLabel} ! ` : '') +
+          `+${r.pts} point${r.pts > 1 ? 's' : ''} à dépenser dans « Carrière »` +
           (r.unlockedNew ? ` — NOUVEL ADVERSAIRE DÉBLOQUÉ : ${r.unlockedNew.name} (${LEVEL_LABEL[r.unlockedNew.level]})` : '');
         refreshMatchup();
       }
@@ -222,7 +329,7 @@ async function startFight() {
   audio.init();
   goFullscreen();
   const { player, enemy } = selectedPair();
-  for (const id of ['pause', 'end', 'break', 'controls', 'menu', 'select']) $(id).classList.add('hidden');
+  for (const id of ['pause', 'end', 'break', 'controls', 'menu', 'select', 'sound']) $(id).classList.add('hidden');
   try {
     await loadPair(player, enemy, true);
   } catch (e) {

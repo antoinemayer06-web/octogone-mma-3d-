@@ -62,15 +62,15 @@ function makeMatTexture() {
   g.beginPath();
   g.arc(0, 0, 300, 0, Math.PI * 2);
   g.stroke();
-  // logo inventé : "IRONCAGE FC" + octogone stylisé
-  g.fillStyle = 'rgba(230,230,230,0.9)';
-  g.font = 'bold 150px Impact, Arial Black, sans-serif';
+  // logo du jeu : "MFC" (Mayer Fighting Club) + octogone stylisé
+  g.fillStyle = 'rgba(215,215,215,0.5)';
+  g.font = 'bold 190px Impact, Arial Black, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText('IRONCAGE', 0, -40);
+  g.fillText('MFC', 0, -40);
   g.fillStyle = 'rgba(210,40,45,0.95)';
-  g.font = 'bold 90px Impact, Arial Black, sans-serif';
-  g.fillText('FIGHTING CHAMPIONSHIP', 0, 80);
+  g.font = 'bold 86px Impact, Arial Black, sans-serif';
+  g.fillText('MAYER FIGHTING CLUB', 0, 90);
   g.strokeStyle = 'rgba(230,230,230,0.6)';
   g.lineWidth = 8;
   g.beginPath();

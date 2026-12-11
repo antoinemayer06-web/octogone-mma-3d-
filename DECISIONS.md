@@ -49,7 +49,7 @@ Chaque fois qu'un point était ambigu, l'option la plus simple a été retenue.
 - Projecteurs (spots PBR, ombres PCF douces), tone mapping ACES, environnement RoomEnvironment très atténué.
 - Post-process : SSAO (qualité haute uniquement), bloom léger, vignettage, désaturation au KO, pulsation rouge quand le joueur est en danger.
 - Qualité basse : 2 spots au lieu de 4, une seule ombre, pas de SSAO, foule réduite, résolution réduite.
-- Public : capsules instanciées + flashs ; logo et sponsors inventés (IRONCAGE FC, etc.).
+- Public : capsules instanciées + flashs ; logo et sponsors inventés (IRONCAGE FC à l’origine, MFC depuis la V5, etc.).
 
 ## Arbitre
 - Troisième personnage (même modèle) qui se tient à distance, s'interpose lors des knockdowns et agite les bras à l'arrêt du combat.
@@ -100,3 +100,61 @@ Chaque fois qu'un point était ambigu, l'option la plus simple a été retenue.
 - **Menu carrière** : le joueur incarne toujours « le Rookie » (nom modifiable). 5 adversaires = 5 niveaux (Diego 1, Malik 2, Kane 3 « Confirmé », Leo 4 « Pro », Sven 5 « Légende ») débloqués un par un. Un nouveau niveau d'IA « confirmé » a été ajouté entre normal et difficile.
 - **Progression** : points par combat (victoire 2 + niveau, défaite 1), 1 point = +0,04 dans une statistique (départ 0,88, maximum 10 améliorations par statistique, soit 1,28). Corps en 3 stades selon le nombre d'améliorations (0–6, 7–15, 16+). Sauvegarde dans le navigateur (`ironcage-career-v1`).
 - Tous les personnages gardent la taille de 1,80 m en jeu (les distances de frappe sont réglées pour cette taille).
+
+## V5 — Mayer Fighting Club : réalisme, blessures, replays, son
+### Recherche (ce que font les meilleurs jeux)
+- **EA UFC 5** (« Real Impact System ») : coupures, bleus et gonflements sur 8 zones avec plusieurs niveaux, gênes en combat
+  (vision, respiration, jambes), gêne qui diminue après ~30 s sans être touché et au round suivant, arrêts médicaux, icônes de dégâts dans le HUD.
+  Sources : [gameplay](https://www.ea.com/games/ufc/ufc-5/gameplay),
+  [icônes de dégâts](https://www.ea.com/games/ufc/ufc-5/tips-and-tricks/stamina-health/damage-icons),
+  [présentation du gameplay](https://www.ea.com/games/ufc/ufc-5/news/ufc-5-gameplay),
+  [gameplay authentique](https://careers.ea.com/games/ufc/ufc-5/features/authentic-gameplay).
+- **Undisputed** (boxe) : jeu de jambes en pas et pivots, combattant « à plat » quand il est fatigué, angles, feintes.
+  Sources : [fonctionnalités](https://playundisputed.com/features),
+  [Xbox Wire](https://news.xbox.com/en-us/2024/10/08/how-undisputed-enables-you-to-forge-your-own-boxing-path/),
+  [aperçu Shacknews](https://www.shacknews.com/article/141262/undisputed-preview-pax-west-2024).
+- **Fight Night Champion** : fatigue par répétition (un même coup répété fatigue ces muscles), états « sonné ».
+  Sources : [EA — gérer son endurance](https://www.ea.com/news/managing-your-stamina),
+  [Engadget](https://www.engadget.com/2011-01-12-fight-night-champion-producer-details-stamina-endurance-upgrade.html),
+  [test GameSpot](https://www.gamespot.com/reviews/fight-night-champion-review/1900-6301478/).
+
+### Musique (droits d'auteur)
+- Le morceau fourni (Gio Pika, « Буйно голова ») est une chanson commerciale protégée : il n'est **ni copié dans le dépôt ni publié**
+  (risque de retrait DMCA du dépôt GitHub). Il a seulement servi de référence d'ambiance (tempo, tonalité, sons graves).
+- À la place : **thème MFC original** composé par programme (`tools/music/compose.py` : trap sombre en ré mineur harmonique, 150 BPM,
+  36 mesures qui bouclent sans coupure) et option **« Ma musique »** : le joueur choisit un fichier sur son appareil ; il est gardé
+  dans le navigateur (IndexedDB) et n'est jamais envoyé ni publié.
+
+### Choix de conception
+- **Nom** : Mayer Fighting Club (MFC) partout (titre, logo au sol, icônes, PWA). Les clés de sauvegarde (`ironcage-career-v1`,
+  `octogone-mma-settings-v1`) sont gardées pour ne pas perdre les carrières existantes.
+- **Classement MFC** : Diego N°4, Malik N°3, Kane N°2, Leo N°1, Sven champion. Battre un adversaire fait monter le joueur à sa place.
+- **Tremblement au sol corrigé** : la cause était les contraintes d'articulation de cannon-es (ConeTwistConstraint) dont les axes de
+  torsion de référence ne correspondaient pas entre les deux os : les articulations étaient « violées » dès le départ et le solveur
+  vibrait. Remplacées par une articulation maison aux axes cohérents, genoux et coudes en charnière, physique à 120 Hz avec
+  interpolation, 20 itérations, et un corps qui « s'endort » quand il ne bouge plus. Le corps se pose en ~2 s puis ne bouge plus.
+- **Blessures** : peintes dans une texture par combattant qui suit la disposition UV commune des personnages MakeHuman ; 33 sites
+  repérés automatiquement sur chaque modèle (yeux, os). Gonflements par déformation des sommets dans le shader (la paupière
+  descend jusqu'à fermer l'œil). 5 niveaux de bleus comme dans UFC 5 ; rendements décroissants pour que les gros gonflements
+  arrivent surtout en fin de combat. Coupures surtout aux coudes, puis genoux, coups de pied et gros coups de poing.
+- **Coup chargé** : jusqu'à **×2** de puissance à pleine charge (au lieu de +60 %) et il traverse mieux la garde ; en contrepartie,
+  pendant la charge on encaisse 40 % de plus.
+- **Qualité de frappe** : la distance au moment de l'impact compte (bonne distance = pleine puissance, trop près = étouffé, trop loin = effleuré).
+- **Fatigue par répétition** (Fight Night Champion) : un coup répété coûte plus d'énergie et fait moins mal ; elle redescend avec le temps.
+- **Coup dans le vide** : plus de fatigue et récupération plus longue ; le bras / la jambe et le corps partent trop loin.
+- **Feinte** (Undisputed) : garde + frappe = la frappe s'arrête à mi-armé (le plus simple sur clavier et tactile, sans nouveau bouton).
+  L'IA feinte aussi, et réagit aux feintes du joueur.
+- **Knockdowns** : la probabilité dépend surtout de l'usure (santé de la tête), de la puissance propre du coup (au carré, plafonnée),
+  des contres et de l'état sonné ; un combattant frais ne tombe presque jamais sur un coup moyen. Réglé par des centaines de combats
+  IA contre IA : entre combattants de même valeur, environ la moitié va à la décision.
+- **Rythme de l'IA** : après chaque combinaison, temps de récupération (plus long si fatiguée) pendant lequel elle tourne, mesure la
+  distance et feinte ; combinaisons surtout de 1 ou 2 coups ; aux niveaux élevés elle choisit ses coups selon les blessures adverses.
+- **Pivot des pieds et talons** : ajoutés à l'animation procédurale (pied arrière pour le direct, pied avant pour le crochet, pied d'appui
+  pour les coups de pied et le genou), avec transfert du poids du corps.
+- **Jeu de jambes** : pas glissés (pied du côté du déplacement en premier), correction de trajectoire pour tourner autour de
+  l'adversaire à distance constante, vitesse légèrement réduite (1,25 m/s en avançant), poussée à chaque pas, boiterie.
+- **Replays** : les 4,2 dernières secondes sont enregistrées en continu (positions + rotations des os, 60 images/s) et rejouées au
+  ralenti autour de l'impact ; le HUD est masqué pendant le replay.
+- **Médecin** : seulement pour une coupure très profonde (gravité ≥ 0,95) près de l'œil, une fois par coupure ; arrêt possible mais rare.
+- **Police du titre** : Anton (licence SIL OFL, incluse) pour un titre identique sur iPhone, Android et ordinateur
+  (Impact n'existe pas sur téléphone).

@@ -82,6 +82,28 @@ export class HUD {
     const c = Math.max(0, Math.ceil(game.clock ?? 0));
     this.clock.textContent = `${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`;
     this.roundEl.textContent = `ROUND ${game.round} / 3`;
+    // icônes de blessures (comme UFC 5) : coupure, œil, nez, corps, jambes, sonné
+    this.injTimer = (this.injTimer || 0) - 1;
+    if (this.injTimer <= 0) {
+      this.injTimer = 12;
+      for (const [id, f] of [['p1', P], ['p2', E]]) {
+        const s = f.damageMap.summary();
+        const lv = (v) => (v > 0.8 ? 3 : v > 0.5 ? 2 : 1);
+        const tags = [];
+        if (s.cut > 0.05) tags.push(['COUPURE', lv(s.cut)]);
+        if (s.eye > 0.35) tags.push(['ŒIL', lv(s.eye)]);
+        if (s.nose > 0.4) tags.push(['NEZ', lv(s.nose)]);
+        if (s.body > 0.4) tags.push(['CÔTES', lv(s.body)]);
+        if (s.legs > 0.4) tags.push(['JAMBE', lv(s.legs)]);
+        if (f.state === 'stunned' || f.daze > 45) tags.push(['SONNÉ', 3]);
+        const html = tags.map(([t, l]) => `<b class="l${l}">${t}</b>`).join('');
+        const el = (this.inj ||= {})[id] || (this.inj[id] = $(`${id}-inj`));
+        if (el && el._html !== html) {
+          el.innerHTML = html;
+          el._html = html;
+        }
+      }
+    }
     // FPS
     this.frames++;
     const now = performance.now();
@@ -152,10 +174,12 @@ export function renderEndScreen(report) {
     ['— au corps', P.stats.body, E.stats.body],
     ['— aux jambes', P.stats.legs, E.stats.legs],
     ['Knockdowns', P.stats.knockdowns, E.stats.knockdowns],
+    ['Coups dans le vide', P.stats.missed || 0, E.stats.missed || 0],
     ['Coups bloqués', P.stats.blocked, E.stats.blocked],
     ['Esquives réussies', P.stats.dodges, E.stats.dodges],
     ['Dégâts infligés', Math.round(P.stats.damage), Math.round(E.stats.damage)],
     ['Santé tête restante', Math.round(P.hp.head), Math.round(E.hp.head)],
+    ['Coupures', P.damageMap.cuts.length, E.damageMap.cuts.length],
   ];
   $('end-stats').innerHTML = `<tr><th style="color:#ff5a63">${P.name}</th><th></th><th style="color:#6c93ff">${E.name}</th></tr>` +
     rows.map(([l, a, b]) => `<tr><td>${a}</td><td>${l}</td><td>${b}</td></tr>`).join('');

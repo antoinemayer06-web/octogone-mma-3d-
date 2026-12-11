@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildArena } from './arena.js';
 import { Fighter } from './fighter.js';
-import { Ragdoll, createPhysicsWorld } from './ragdoll.js';
+import { Ragdoll, createPhysicsWorld, PHYSICS_DT } from './ragdoll.js';
 import { FX } from './fx.js';
 import { AIController } from './ai.js';
 import { createComposer } from './post.js';
+import { Replay } from './replay.js';
 import { MOVES } from './moves.js';
 import { ROSTER_BY_ID, LEVELS } from './roster.js';
 import { ROUND_TIME, ROUNDS, BREAK_TIME, CAGE_APOTHEM, params } from './settings.js';
@@ -16,6 +17,8 @@ const _v2 = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _pts = [];
 const _yAxis = new THREE.Vector3(0, 1, 0);
+// coupures qui peuvent pousser le médecin à arrêter le combat (le sang coule dans l'œil)
+const DOCTOR_SITES = new Set(['browL', 'browR', 'forehead', 'bridge', 'eyeL', 'eyeR']);
 
 function distPointSegment(p, a, b) {
   const ab = _v2.subVectors(b, a);
@@ -80,6 +83,8 @@ export class Game {
     this.cam = {
       pos: new THREE.Vector3(0, 3, 7), look: new THREE.Vector3(0, 1, 0), shake: 0, mode: 'tv', koTime: 0, ang: 0, fov: 40,
     };
+    // replays (désactivés pour les tests automatiques ?noreplay / ?norender)
+    this.replay = params.has('noreplay') || params.has('norender') ? null : new Replay(this);
     this.timeScale = 1;
     this.hitstop = 0;
     this.slowmo = 0;
@@ -99,6 +104,7 @@ export class Game {
 
   // ------------------------------------------------------------------ match
   startMatch() {
+    this.replay?.reset();
     this.round = 1;
     this.result = null;
     this.endShown = false;
@@ -124,13 +130,32 @@ export class Game {
       f.roundStats = { thrown: 0, landed: 0, significant: 0, damage: 0, knockdowns: 0, forwardTime: 0 };
       f.unanswered = 0;
       f.daze = 0;
+      f.liverTimer = 0;
+      f.damageMap.onRoundStart();
     }
+    this.pendingDoctor = null;
+    this.doctor = null;
+    this.replay?.newRound();
     this.player.placeAt(-1.6, 0, Math.PI / 2);
     this.enemy.placeAt(1.6, 0, -Math.PI / 2);
     this.cam.mode = 'intro';
     this.cam.koTime = 0;
     this.hud.announce(`ROUND ${this.round}`, 1.4);
     this.audio.setCrowd(0.5);
+    this.music('menu');
+  }
+
+  /** Volume de la musique selon le moment (forte au menu et entre les rounds, discrète en combat). */
+  music(mode) {
+    if (this.phase === 'menu') return;
+    this.audio.setMusicMode?.(mode);
+  }
+
+  musicModeFor() {
+    if (this.replay?.playing) return 'replay';
+    if (this.phase === 'fight' || this.phase === 'knockdown' || this.phase === 'doctor') return 'fight';
+    if (this.phase === 'intro' || this.phase === 'menu') return 'menu';
+    return 'break';
   }
 
   // ------------------------------------------------------------------ entrées
@@ -164,6 +189,14 @@ export class Game {
       return;
     }
     dtReal = Math.max(0, Math.min(dtReal, 1 / 20));
+    // replay : le combat est figé, on rejoue le coup au ralenti
+    if (this.replay?.playing) {
+      this.replay.update(dtReal);
+      this.arena.update(dtReal, this.excitement);
+      this.hud.update(this);
+      this.render();
+      return;
+    }
     // temps de jeu (ralenti, hit-stop)
     let scale = 1;
     if (this.hitstop > 0) {
@@ -227,11 +260,12 @@ export class Game {
     if (P.ragdoll.active || E.ragdoll.active) {
       P.ragdoll.tone(dt);
       E.ragdoll.tone(dt);
-      this.physics.step(1 / 60, dt, 4);
+      this.physics.step(PHYSICS_DT, dt, 10);
     }
 
     this.fx.update(dt);
     this.excitement = Math.max(0.15, this.excitement - dt * 0.08);
+    this.replay?.record(dt);
   }
 
   updatePhase(dt) {
@@ -250,15 +284,56 @@ export class Game {
           this.phase = 'fight';
           this.phaseTime = 0;
           this.cam.mode = 'tv';
+          this.music('fight');
         }
         break;
       case 'fight':
         this.clock -= dt;
+        // coup au foie : effondrement retardé
+        for (const f of [P, E]) {
+          if (f.liverTimer > 0) {
+            f.liverTimer -= dt;
+            if (f.liverTimer <= 0 && this.phase === 'fight' && !f.ragdoll.active && f.state !== 'collapse') {
+              f.liverTimer = 0;
+              f.knockdownsTaken++;
+              this.hud.flashText(f, 'COUP AU FOIE !');
+              this.knockdown(f.liverBy || f.opponent, f, 0.5, 'chest', 'liver');
+              if (f.knockdownsTaken >= 3) this.finish(f.opponent, f, 'TKO');
+              return;
+            }
+          }
+        }
+        if (this.pendingDoctor && this.phase === 'fight') {
+          this.startDoctorCheck(this.pendingDoctor);
+          this.pendingDoctor = null;
+          return;
+        }
         if (this.clock <= 0) {
           this.clock = 0;
           this.endRound();
         }
         break;
+      case 'doctor': {
+        // le médecin examine la coupure : on continue ou on arrête (TKO)
+        const d = this.doctor;
+        if (this.phaseTime > 3.4 && !d.decided) {
+          d.decided = true;
+          d.cut.checked = true;
+          const stop = Math.random() < clamp((d.cut.sev - 0.9) * 1.3 + (1 - d.f.hp.head / 100) * 0.2, 0.03, 0.6);
+          this.cam.mode = 'tv';
+          if (stop) {
+            this.phase = 'fight';
+            this.finish(d.by, d.f, 'TKO (arrêt médical)');
+          } else {
+            this.phase = 'fight';
+            this.phaseTime = 0;
+            this.hud.announce('REPRENEZ !', 0.9);
+            this.music('fight');
+          }
+          this.doctor = null;
+        }
+        break;
+      }
       case 'knockdown': {
         const down = this.downFighter;
         const other = down.opponent;
@@ -268,6 +343,11 @@ export class Game {
         other.input.side = d < 2.4 ? 0.4 : 0;
         if (down.state === 'down') {
           if (this.phaseTime > 1.0) down.ragdoll.setDamping(0.9);
+          // replay du coup qui a envoyé au sol (le compte est figé pendant le replay)
+          if (this.phaseTime > 1.5 && !this.kdReplayDone) {
+            this.kdReplayDone = true;
+            if (this.replay?.playLastHit(down, null, 'REPLAY — KNOCKDOWN')) break;
+          }
           if (this.phaseTime > down.getupAt) {
             if (down.hp.head <= 8) {
               // ne se relève pas
@@ -289,6 +369,12 @@ export class Game {
       case 'stoppage':
         if (this.phaseTime > 1.4 && this.result) {
           this.result.winner.victory = true;
+        }
+        // replay du coup décisif avant l'écran de fin
+        if (this.phaseTime > 2.3 && !this.koReplayDone && this.result) {
+          this.koReplayDone = true;
+          const label = this.result.method === 'KO' ? 'REPLAY DU K.O.' : 'REPLAY';
+          if (this.replay?.playLastHit(this.result.loser, null, label)) break;
         }
         if (this.phaseTime > 2.6 && this.result.loser.state === 'stunned') {
           // le perdant d'un TKO s'effondre
@@ -334,8 +420,33 @@ export class Game {
       f.daze = 0;
       f.stun(0);
       f.setState('idle');
+      // le soigneur : sang nettoyé, vaseline sur les coupures, fer froid sur les gonflements
+      f.damageMap.cornerWork();
     }
-    this.hud.showBreak(this);
+    this.music('break');
+    // replay du meilleur coup du round, puis l'écran de pause
+    const shown = this.replay?.playRoundBest(() => {
+      this.phaseTime = 0;
+      this.hud.showBreak(this);
+    });
+    if (!shown) this.hud.showBreak(this);
+  }
+
+  /** Arrêt du chrono : le médecin regarde la coupure de près. */
+  startDoctorCheck({ f, cut, by }) {
+    this.phase = 'doctor';
+    this.phaseTime = 0;
+    this.doctor = { f, cut, by, decided: false };
+    for (const x of [this.player, this.enemy]) {
+      x.attack = null;
+      x.queued = null;
+      x.buffer.length = 0;
+      if (x.state !== 'idle') x.setState('idle');
+    }
+    this.cam.mode = 'doctor';
+    this.hud.announce('MÉDECIN', 1.2);
+    this.hud.flashText(f, 'VÉRIFICATION DE LA COUPURE');
+    this.audio.bell(1);
   }
 
   scoreRound() {
@@ -390,6 +501,7 @@ export class Game {
     };
     this.phase = 'decisionWait';
     this.phaseTime = 0;
+    this.music('break');
     if (winner) winner.victory = true;
     this.hud.announce(method.toUpperCase(), 2.5);
     this.audio.roar(1);
@@ -405,6 +517,7 @@ export class Game {
     if (this.phase === 'stoppage') return;
     this.phase = 'stoppage';
     this.phaseTime = 0;
+    this.koReplayDone = false;
     this.endShown = false;
     const elapsed = ROUND_TIME - this.clock;
     this.result = { winner, loser, method, round: this.round, time: elapsed };
@@ -432,8 +545,10 @@ export class Game {
     this.hud.announce(method === 'KO' ? 'K.O. !' : broken ? broken[1].toUpperCase() + ' !' : 'T.K.O. !', 2.6);
     this.audio.bell(5);
     this.audio.roar(1.4);
+    this.audio.ooh(1.2);
     this.audio.setCrowd(1);
     this.excitement = 1;
+    this.music('break');
   }
 
   buildReport() {
@@ -449,13 +564,14 @@ export class Game {
   // ------------------------------------------------------------------ combat
   checkHits(att, def) {
     const a = att.attack;
-    if (att.state !== 'attack' || !a || a.hitDone) return;
+    if (att.state !== 'attack' || !a || a.hitDone || a.feint) return;
     if (a.t < a.s - 0.05) return;
     if (def.state === 'down' || def.state === 'ko' || def.state === 'getup' || def.state === 'collapse') return;
     if (a.t > a.s + a.a) {
       a.hitDone = true;
       // la zone visée n'a pas été atteinte : le coup touche ce qu'il a rencontré (ou rien)
       if (a.fallback) this.resolveHit(att, def, a.fallback.zone, a.fallback.point, a.fallback.name);
+      else att.onWhiff();
       return;
     }
     const pts = att.getStrikePoints(_pts);
@@ -490,41 +606,66 @@ export class Game {
     this.resolveHit(att, def, best.zone, best.point, best.name);
   }
 
+  /**
+   * Qualité d'un coup selon la distance au moment de l'impact :
+   * trop près = coup étouffé, trop loin = coup qui effleure, bonne distance = pleine puissance.
+   */
+  strikeQuality(m, dist) {
+    const err = dist - (m.ideal ?? 0.85);
+    if (err < -0.15) return clamp(1 - (-err - 0.15) * 1.5, 0.55, 1);
+    if (err > 0.12) return clamp(1 - (err - 0.12) * 2.0, 0.5, 1);
+    return 1.12 - Math.abs(err) * 0.4;
+  }
+
   resolveHit(att, def, zone, point, zoneName) {
     const a = att.attack;
     const m = a.m;
     _dir.subVectors(def.root.position, att.root.position).setY(0).normalize();
     const flash = (f, txt, kind) => this.hud.flashText(f, txt, kind);
+    const seen = att.isPlayer || def.isPlayer;
 
     // --- esquive : un pas de côté évite tout sauf le low kick ; reculer évite tout
     if (def.invuln && (def.dodge?.dir === 'back' || a.id !== 'lowkick')) {
       def.stats.dodges++;
       def.counterUntil = this.time + 0.75; // fenêtre de contre
       this.audio.whoosh(1);
-      if (def.isPlayer || att.isPlayer) flash(def, 'ESQUIVE', 'small');
+      if (seen) flash(def, 'ESQUIVE', 'small');
+      att.onWhiff();
       return;
     }
 
-    let dmg = m.damage * att.attackPower() * (0.9 + Math.random() * 0.2);
     const chargeK = clamp(a.charge / att.constructor.MAX_CHARGE, 0, 1);
     const charged = chargeK > 0.5;
-    // armer un coup chargé expose : on encaisse plus fort pendant la charge
+    // distance au moment de l'impact
+    const dist = Math.hypot(def.root.position.x - att.root.position.x, def.root.position.z - att.root.position.z);
+    const quality = this.strikeQuality(m, dist) * (a.accK ?? 1);
+    let dmg = m.damage * att.attackPower() * quality * (a.repK ?? 1) * (0.9 + Math.random() * 0.2);
+    // armer un coup chargé expose : on encaisse beaucoup plus fort pendant la charge
     const defCharging = def.state === 'attack' && def.attack && def.attack.charge > 0 && def.attack.t < def.attack.s;
-    if (defCharging) dmg *= 1.25;
+    if (defCharging) dmg *= 1.4;
     // contre : frappe lancée juste après une esquive / parade, ou qui cueille l'adversaire en train d'armer
     const intercept = def.state === 'attack' && def.attack && def.attack.t < def.attack.s * 0.85;
     const counter = a.counter || intercept;
     if (counter) dmg *= 1.3;
     if (def.state === 'stunned') dmg *= 1.15;
+    // côté d'où arrive le coup (gauche du défenseur = +1) : un œil gonflé voit mal ce côté
+    const local = def.root.worldToLocal(_v.copy(point));
+    const fromSide = local.x >= 0 ? 1 : -1;
+    const blind = def.damageMap.eyePenalty(fromSide);
 
     // --- défense
     let blocked = def.blocking && def.blockAmt > 0.45;
     let parried = false;
     let checked = false;
+    if (blocked && zone !== 'legs' && Math.random() < blind * 0.35) {
+      // œil fermé : la garde réagit trop tard de ce côté
+      blocked = false;
+      if (seen) flash(def, 'PAS VU VENIR', 'small');
+    }
     if (blocked) {
       // parade : garde montée au dernier moment (moins de 0,2 s avant l'impact)
       if (!m.special && this.time - def.blockPressTime < 0.2 && m.kind !== 'kick') parried = true;
-      const cost = (m.stamina * 0.6 + (charged ? 4 : 0)) / def.attr.defense;
+      const cost = (m.stamina * 0.6 + (charged ? 6 : 0)) / def.attr.defense;
       if (!parried && def.stamina < cost) {
         // garde brisée par la fatigue
         def.stamina = 0;
@@ -543,7 +684,8 @@ export class Game {
         else if (zone === 'body') through = 0.45; // garde haute : le corps reste exposé
         else through = 0.16;
         if (m.special) through *= 1.7;
-        if (charged) through *= 1.3;
+        if (charged) through *= 1.3 + 0.3 * chargeK;
+        through *= 1 + blind * 0.8;
         dmg *= Math.min(0.9, through / def.attr.defense);
       }
     }
@@ -562,8 +704,9 @@ export class Game {
     if (checked) {
       // le tibia adverse fait mal ; à force, le tibia de l'attaquant peut casser
       att.hp.legs = Math.max(0, att.hp.legs - 2.5);
-      if (def.isPlayer || att.isPlayer) flash(def, 'CHECK !', 'small');
+      if (seen) flash(def, 'CHECK !', 'small');
       const shin = 'RightLeg'; // les coups de pied partent de la jambe arrière
+      att.damageMap.bruise('shinR', 0.08 + m.damage / 90);
       att.limbs[shin] -= m.damage * (0.45 + 0.5 * chargeK) / def.attr.defense * (0.8 + Math.random() * 0.4);
       if (att.limbs[shin] <= 0) {
         this.limbBreak(def, att, shin);
@@ -571,8 +714,7 @@ export class Game {
       }
     } else if (blocked && m.kind === 'kick') {
       // un coup de pied bloqué avec le bras : le bras encaisse, il peut finir par casser
-      const lp = def.root.worldToLocal(_v.copy(point));
-      const arm = lp.x >= 0 ? 'LeftArm' : 'RightArm';
+      const arm = local.x >= 0 ? 'LeftArm' : 'RightArm';
       def.limbs[arm] -= m.damage * (0.4 + 0.6 * chargeK) * (a.special ? 1.5 : 1) / def.attr.defense * (0.8 + Math.random() * 0.4);
       if (def.limbs[arm] <= 0) {
         this.limbBreak(att, def, arm);
@@ -588,7 +730,7 @@ export class Game {
     const power = clamp(dmg / 14, 0.15, 1.6);
 
     // --- dégâts
-    const HP_SCALE = { head: 0.17, body: 0.3, legs: 0.38 };
+    const HP_SCALE = { head: 0.11, body: 0.24, legs: 0.3 };
     def.hp[zone] = Math.max(0, def.hp[zone] - dmg * HP_SCALE[zone]);
     att.stats.landed++;
     att.roundStats.landed++;
@@ -611,7 +753,7 @@ export class Game {
     if (zone === 'body') def.stamina = Math.max(0, def.stamina - dmg * (blocked ? 0.3 : 1.0));
 
     // --- réactions
-    def.applyHitReaction(zone, a.id, power, blocked);
+    def.applyHitReaction(zone, a.id, power, blocked, fromSide);
     def.knockVel.addScaledVector(_dir, (0.25 + dmg * 0.045) * (blocked ? 0.6 : 1));
     if (!blocked) {
       const interrupt = m.interrupts === 'all' || (def.state === 'attack' && def.attack && def.attack.t < def.attack.s);
@@ -620,23 +762,26 @@ export class Game {
       if ((interrupt || defCharging || def.state !== 'attack') && !armored) def.interruptForHit(0.16 + dmg * 0.014);
     }
 
-    // --- marques et sang
-    const local = def.root.worldToLocal(_v.copy(point));
-    let side = Math.abs(local.x) > 0.04 ? Math.sign(local.x) : 0;
-    if (zone === 'legs') side = zoneName === 'legL' ? 1 : -1;
-    const headC = def.headCenter(new THREE.Vector3());
-    const height = a.id === 'uppercut' ? 0.32 : clamp(0.5 + (point.y - headC.y) / 0.34, 0.3, 0.7);
-    // les coudes ouvrent plus facilement l'arcade
-    if (!blocked) def.damageMap.onHit(zone, m.cut ? dmg * 1.6 : dmg, side, height, this.violence);
-    const cuts = def.damageMap.cuts.length;
-    const bloodFactor = blocked || checked ? 0 : zone === 'head' ? (0.25 + cuts * 0.5 + def.damageMap.headDamage / 120) : 0.12;
+    // --- blessures : site touché (arcade, pommette, foie, cuisse…), bleus, coupures, sang
+    const inj = def.damageMap.onHit({
+      zone, point, dmg: m.cut ? dmg * 1.4 : dmg, kind: m.kind, moveId: a.id, blocked: blocked || checked,
+      violence: this.violence, power, leg: zoneName === 'legL' ? 'L' : zoneName === 'legR' ? 'R' : null,
+    });
+    const fxPoint = inj.site && !blocked ? def.damageMap.siteWorld(inj.site, new THREE.Vector3()) : point;
+    const bleeding = def.damageMap.bleedingCuts().length;
+    const bloodFactor = blocked || checked ? 0 : zone === 'head'
+      ? 0.12 + (inj.cut ? 1.1 : 0) + bleeding * 0.25 + (inj.site?.nose && def.damageMap.nosebleed > 0.2 ? 0.6 : 0)
+      : 0.04;
     const fxDir = _v2.copy(_dir).multiplyScalar(0.6).add(new THREE.Vector3(0, 0.4, 0));
     if (blocked) this.fx.blocked(point, fxDir);
-    else this.fx.impact(point, fxDir, power, bloodFactor);
+    else this.fx.impact(fxPoint, fxDir, power, bloodFactor);
+    if (inj.newCut && seen && this.violence !== 'off') flash(def, 'COUPURE !', 'small');
+    // gants tachés du sang de l'adversaire
+    if (!blocked && zone === 'head' && (bleeding || def.damageMap.nosebleed > 0.2) && this.violence !== 'off') att.addGloveBlood(0.1);
 
     // --- son, caméra, temps
     if (blocked) this.audio.block();
-    else this.audio.impact(power, zone);
+    else this.audio.impact(power, zone, m.kind);
     this.hitstop = blocked ? 0.03 : 0.045 + power * 0.04;
     this.cam.shake = Math.max(this.cam.shake, blocked ? 0.02 : 0.04 + power * 0.09);
     this.excitement = Math.min(1, this.excitement + power * 0.25);
@@ -644,10 +789,13 @@ export class Game {
       this.slowmo = a.special ? 0.5 : 0.35;
       this.slowmoScale = 0.3;
       this.audio.roar(0.7);
+      if (dmg >= 15) this.audio.ooh(Math.min(1.2, dmg / 18));
     }
     if (blocked && !checked) flash(def, 'BLOQUÉ', 'small');
-    if (!blocked && a.counter && (att.isPlayer || def.isPlayer)) flash(att, 'CONTRE !');
-    else if (!blocked && charged && (att.isPlayer || def.isPlayer)) flash(att, 'COUP CHARGÉ');
+    if (!blocked && a.counter && seen) flash(att, 'CONTRE !');
+    else if (!blocked && charged && seen) flash(att, 'COUP CHARGÉ');
+    // moments forts (replays)
+    this.replay?.markHit({ att, def, zone, dmg, power, blocked, site: inj.site, point: fxPoint.clone(), moveId: a.id, kind: m.kind, charged, counter });
 
     // --- conséquences
     if (blocked) return;
@@ -659,9 +807,15 @@ export class Game {
     let kd = false;
     let kdPart = 'head';
     if (zone === 'head') {
-      // un gros coup propre peut éteindre n'importe qui, surtout un combattant déjà touché
-      const chance = dmg >= 11 ? (0.01 + (1 - hpHead / 100) * 0.3) * (dmg / 14) + (counter ? 0.05 : 0) + (a.special ? 0.12 : 0) : 0;
-      if (Math.random() < chance || def.daze > 105 || (def.state === 'stunned' && dmg >= 10 && hpHead < 60 && Math.random() < 0.15)) kd = true;
+      // un gros coup propre peut éteindre n'importe qui, surtout un combattant déjà touché ;
+      // un coup chargé au maximum double presque le risque
+      // un combattant frais encaisse presque tout ; plus il est entamé (et sonné), plus le K.O. guette
+      const worn = Math.pow(1 - hpHead / 100, 1.5);
+      const clean = Math.min(3.2, Math.pow(dmg / 14, 2));
+      const chance = dmg >= 13
+        ? Math.min(0.6, (0.0006 + worn * 0.06) * clean * (counter ? 1.4 : 1) * (1 + 0.35 * chargeK) * (1 + def.daze / 60) + (a.special ? 0.03 : 0))
+        : 0;
+      if (Math.random() < chance || def.daze > 105 || (def.state === 'stunned' && dmg >= 10 && hpHead < 55 && Math.random() < 0.1)) kd = true;
     } else if (zone === 'body' && def.hp.body <= 0) {
       kd = true;
       kdPart = 'chest';
@@ -670,6 +824,30 @@ export class Game {
       kd = true;
       kdPart = 'thighL';
       def.hp.legs = 25;
+    }
+    // coup au foie : la douleur arrive avec un temps de retard, puis le combattant s'effondre
+    if (!kd && zone === 'body' && inj.site?.liver && dmg >= 9 && !def.liverTimer) {
+      const lv = def.damageMap.level('liver');
+      const ch = lv < 0.3 ? 0 : (0.02 + lv * 0.16) * Math.min(1.6, dmg / 14) * (1 + 0.5 * chargeK);
+      if (Math.random() < ch) {
+        def.liverTimer = 0.45 + Math.random() * 0.5;
+        def.liverBy = att;
+      }
+    }
+    // jambe très abîmée : elle lâche sur un nouveau low kick
+    if (!kd && zone === 'legs' && dmg >= 7) {
+      const lp = def.legPenalty(zoneName === 'legL' ? 1 : -1);
+      if (lp > 0.5 && Math.random() < 0.15 + (lp - 0.5) * 0.9) {
+        if (lp > 0.92 && def.hp.legs < 45) {
+          kd = true;
+          kdPart = zoneName === 'legL' ? 'thighL' : 'thighR';
+        } else {
+          def.stun(0.9);
+          def.react.vbuckle += 9;
+          if (seen) flash(def, 'LA JAMBE LÂCHE !');
+          this.audio.ooh(0.8);
+        }
+      }
     }
     // arrêt du combat : trop de coups sans répondre
     const tko = def.unanswered >= 18 || (def.unanswered >= 10 && def.state === 'stunned' && hpHead < 40);
@@ -686,6 +864,11 @@ export class Game {
       this.hud.flashText(def, 'SONNÉ !');
       this.audio.roar(0.6);
     }
+    // coupure profonde près de l'œil : le médecin vient vérifier (rare)
+    const c = inj.cut;
+    if (c && c.sev >= 0.95 && !c.checked && DOCTOR_SITES.has(c.site.id) && this.phase === 'fight') {
+      this.pendingDoctor = { f: def, cut: c, by: att };
+    }
   }
 
   /** Comment le combattant tombe, selon le dernier coup reçu. */
@@ -701,13 +884,14 @@ export class Game {
     return { dir: 'back', side: side * 0.3, part: 'head', push: 3 };
   }
 
-  knockdown(att, def, power, part) {
+  knockdown(att, def, power, part, style = null) {
     att.stats.knockdowns++;
     att.roundStats.knockdowns++;
     def.attack = null;
     def.queued = null;
     _dir.subVectors(def.root.position, att.root.position).setY(0).normalize();
-    const how = this.fallStyle(att, def);
+    // coup au foie : le combattant se plie et tombe sur les genoux, vers l'avant
+    const how = style === 'liver' ? { dir: 'front', side: 0.3, part: 'chest', push: 0.4 } : this.fallStyle(att, def);
     def.beginCollapse({
       kind: 'kd', impulse: _v.copy(_dir).multiplyScalar(how.push + power * 2).setY(0.5),
       part: how.part === 'head' ? part : how.part, dir: how.dir, side: how.side, damping: 0.5,
@@ -716,6 +900,7 @@ export class Game {
     this.downFighter = def;
     this.phase = 'knockdown';
     this.phaseTime = 0;
+    this.kdReplayDone = false;
     this.slowmo = 0.8;
     this.slowmoScale = 0.3;
     this.cam.shake = 0.25;
@@ -819,6 +1004,17 @@ export class Game {
       this.keepInside(targetPos, head);
       targetLook = head;
       k = c.koTime < 0.2 ? 30 : 3;
+    } else if (c.mode === 'doctor' && this.doctor) {
+      // gros plan sur la coupure pendant la visite du médecin
+      const f = this.doctor.f;
+      const tgt = f.damageMap.siteWorld(this.doctor.cut.site, new THREE.Vector3());
+      if (tgt.lengthSq() < 1e-6) f.headCenter(tgt);
+      const fw = f.forward.clone();
+      const left = new THREE.Vector3(fw.z, 0, -fw.x);
+      targetPos = tgt.clone().addScaledVector(fw, 0.55).addScaledVector(left, 0.2 * (this.doctor.cut.site.side || 1)).add(new THREE.Vector3(0, 0.05, 0));
+      this.keepInside(targetPos, tgt);
+      targetLook = tgt;
+      k = 4;
     } else if (c.mode === 'menu') {
       const ang = this.time * 0.08;
       targetPos = new THREE.Vector3(Math.sin(ang) * 6.2, 2.3, Math.cos(ang) * 6.2);

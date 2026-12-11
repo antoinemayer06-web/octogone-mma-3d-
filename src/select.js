@@ -2,10 +2,10 @@
 // Écran de carrière : votre combattant (amélioration des statistiques avec les
 // points gagnés) et l'échelle des 5 adversaires (niveau 1 à 5, débloqués un par un).
 // ---------------------------------------------------------------------------
-import { ROSTER, ROSTER_BY_ID, LEVELS, statPercent } from './roster.js';
+import { ROSTER, ROSTER_BY_ID, LEVELS, statPercent, rankLabel } from './roster.js';
 import { MOVES } from './moves.js';
 import { settings, saveSettings } from './settings.js';
-import { career, saveCareer, rookieProfile, upgrade, isUnlocked, STAT_KEYS, MAX_UP } from './career.js';
+import { career, saveCareer, rookieProfile, upgrade, isUnlocked, playerRankLabel, playerRank, STAT_KEYS, MAX_UP } from './career.js';
 
 const $ = (id) => document.getElementById(id);
 const STAT_LABEL = { power: 'Puissance', speed: 'Vitesse', defense: 'Défense', chin: 'Menton', cardio: 'Cardio' };
@@ -30,6 +30,7 @@ function playerPanel() {
       <div>
         <input id="career-name" class="sel-nameinput" maxlength="22" value="${esc(f.name)}" aria-label="Nom du combattant" />
         <div class="sel-nick">« ${f.nick} » · ${career.wins} victoire${career.wins > 1 ? 's' : ''} – ${career.losses} défaite${career.losses > 1 ? 's' : ''}</div>
+        <div class="sel-rank${playerRank() === 0 ? ' champ' : ''}">${playerRank() === 0 ? '🏆 ' : ''}${playerRankLabel()}</div>
         <div class="sel-points${career.points ? ' has' : ''}">Points à dépenser : <b>${career.points}</b></div>
       </div>
     </div>
@@ -50,7 +51,7 @@ function enemyDetail(f) {
       <div>
         <div class="sel-name">${f.name}</div>
         <div class="sel-nick">« ${f.nick} » · ${f.country}</div>
-        <div class="sel-tags">${badge(f)}<span>${f.style}</span></div>
+        <div class="sel-tags">${badge(f)}<span>${rankLabel(f.id)} · ${f.style}</span></div>
       </div>
     </div>
     <div class="sel-stats">
@@ -73,7 +74,7 @@ export function initSelect({ onChange, onBack, onFight }) {
         <button class="sel-card${f.id === enemy.id ? ' on' : ''}${open ? '' : ' locked'}" data-id="${f.id}" style="--lvl:${LEVELS[f.level].color}" ${open ? '' : 'disabled'}>
           <img src="${portrait(f)}" alt="" onerror="this.style.visibility='hidden'" />
           <span>${open ? f.name.split(' ')[0] : '???'}</span>
-          <i>${LEVELS[f.level].rank}. ${LEVELS[f.level].label}</i>
+          <i>${rankLabel(f.id).replace(' MFC', '')}</i>
           ${career.beaten.includes(f.id) ? '<b class="done">✔</b>' : ''}
         </button>`;
     }).join('');

@@ -6,7 +6,7 @@
 // - le corps du Rookie se muscle avec les améliorations (3 modèles 3D).
 // Sauvegardé dans le navigateur (localStorage).
 // ---------------------------------------------------------------------------
-import { ROSTER, LEVELS } from './roster.js';
+import { ROSTER, LEVELS, MFC_RANK } from './roster.js';
 
 const KEY = 'ironcage-career-v1';
 export const STAT_KEYS = ['power', 'speed', 'defense', 'chin', 'cardio'];
@@ -74,11 +74,25 @@ export function upgrade(stat) {
 
 export const isUnlocked = (enemy) => LEVELS[enemy.level].rank <= career.unlocked;
 
+/** Place du joueur au classement MFC : celle du meilleur combattant classé qu'il a battu. */
+export function playerRank() {
+  let best = null;
+  for (const id of career.beaten) if (MFC_RANK[id] !== undefined && (best === null || MFC_RANK[id] < best)) best = MFC_RANK[id];
+  return best;
+}
+
+export function playerRankLabel() {
+  const r = playerRank();
+  if (r === null) return 'Non classé';
+  return r === 0 ? 'CHAMPION MFC' : `N°${r} au classement MFC`;
+}
+
 /** Résultat d'un combat de carrière : points gagnés et niveau débloqué. */
 export function recordResult(enemy, won) {
   const rank = LEVELS[enemy.level].rank;
   const pts = won ? 2 + rank : 1;
   career.points += pts;
+  const rankBefore = playerRank();
   let unlockedNew = null;
   if (won) {
     career.wins++;
@@ -89,5 +103,7 @@ export function recordResult(enemy, won) {
     }
   } else career.losses++;
   saveCareer();
-  return { pts, unlockedNew };
+  const rankAfter = playerRank();
+  const promoted = rankAfter !== null && (rankBefore === null || rankAfter < rankBefore);
+  return { pts, unlockedNew, promoted, rankLabel: playerRankLabel(), champion: promoted && rankAfter === 0 };
 }

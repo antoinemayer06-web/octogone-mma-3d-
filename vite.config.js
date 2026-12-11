@@ -15,9 +15,9 @@ export default defineConfig({
       injectRegister: null, // enregistrement manuel dans main.js
       includeAssets: ['favicon.png', 'icons/apple-touch-icon.png'],
       manifest: {
-        name: 'IRONCAGE FC — Combat MMA 3D',
-        short_name: 'IRONCAGE FC',
-        description: 'Combat de MMA en 3D dans un octogone : 3 rounds, KO, TKO ou décision.',
+        name: 'Mayer Fighting Club — MMA 3D',
+        short_name: 'MFC',
+        description: 'Mayer Fighting Club (MFC) : combat de MMA réaliste en 3D. Monte au classement jusqu\'à la ceinture.',
         lang: 'fr',
         start_url: './',
         scope: './',
@@ -33,7 +33,7 @@ export default defineConfig({
       },
       workbox: {
         // les combattants (≈ 2 Mo chacun) sont mis en cache au premier chargement
-        globPatterns: ['**/*.{js,css,html,png,jpg,webmanifest}', 'models/*.glb'],
+        globPatterns: ['**/*.{js,css,html,png,jpg,webmanifest,woff2}', 'models/*.glb', 'audio/*.{mp3,json}'],
         maximumFileSizeToCacheInBytes: 40 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         runtimeCaching: [

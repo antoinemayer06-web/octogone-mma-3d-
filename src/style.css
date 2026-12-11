@@ -1,3 +1,5 @@
+/* Anton (SIL Open Font License, voir public/fonts/OFL-Anton.txt) : titre identique sur tous les appareils */
+@font-face { font-family: 'Anton'; font-style: normal; font-weight: 400; font-display: swap; src: url('./fonts/anton-latin.woff2') format('woff2'); }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #eee; font-family: 'Segoe UI', Roboto, Arial, sans-serif; user-select: none; }
 #app canvas { display: block; }
@@ -8,7 +10,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
 #menu { background: radial-gradient(ellipse at center, rgba(25,8,10,0.55) 0%, rgba(0,0,0,0.85) 75%); }
 .modal { background: rgba(0,0,0,0.6); backdrop-filter: blur(3px); z-index: 20; }
 
-.logo { font-family: Impact, 'Arial Black', sans-serif; font-size: 48px; letter-spacing: 4px; color: #f2f2f2; text-shadow: 0 4px 30px rgba(220,30,40,0.5); }
+.logo { font-family: Anton, Impact, 'Arial Black', sans-serif; font-size: 48px; letter-spacing: 4px; color: #f2f2f2; text-shadow: 0 4px 30px rgba(220,30,40,0.5); }
 .logo span { color: #d41f2a; }
 .logo.big { font-size: 92px; }
 .subtitle { color: #aaa; margin: 4px 0 34px; letter-spacing: 2px; text-transform: uppercase; font-size: 14px; }
@@ -252,4 +254,51 @@ body.touch #fps { display: none; }
   .sel-nameinput { font-size: 16px; }
   .sel-points { font-size: 10px; }
   .sel-up { width: 18px; height: 18px; font-size: 13px; line-height: 14px; }
+}
+
+/* ---------------------------------------------------------------- V5 : son et musique */
+.slider { display: grid; grid-template-columns: 150px 1fr 44px; align-items: center; gap: 12px; font-size: 15px; }
+.slider input[type=range] { width: 100%; accent-color: #d41f2a; height: 26px; }
+.slider output { text-align: right; color: #ffcf3a; font-variant-numeric: tabular-nums; }
+.music-src { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.music-src span { width: 150px; font-size: 15px; }
+.music-src button { flex: 1; padding: 9px 10px; font-size: 14px; }
+.music-src button.on { border-color: #ffcf3a; color: #ffcf3a; background: linear-gradient(#2c2610, #17140a); }
+.music-file { display: flex; align-items: center; gap: 10px; }
+.music-file span { flex: 1; font-size: 12px; color: #aaa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-file button { padding: 8px 12px; font-size: 13px; }
+@media (max-width: 950px), (max-height: 520px) {
+  .slider { grid-template-columns: 110px 1fr 36px; font-size: 12px; gap: 8px; }
+  .slider input[type=range] { height: 20px; }
+  .music-src span { width: 110px; font-size: 12px; }
+  .music-src button, .music-file button { padding: 6px 8px; font-size: 12px; }
+}
+#controls, #sound { z-index: 30; }
+/* titre sur une seule ligne, à la taille de l'écran */
+.logo.big { font-size: clamp(30px, min(7.4vw, 12vh), 84px); white-space: nowrap; letter-spacing: 3px; line-height: 1.05; }
+
+/* ---------------------------------------------------------------- V5 : replays, blessures, classement */
+#replay { position: fixed; inset: 0; z-index: 8; pointer-events: none; }
+body.replaying #hud, body.replaying #touch { opacity: 0; transition: opacity .2s; }
+#replay .lb { position: absolute; left: 0; right: 0; height: 11vh; background: #000; }
+#replay .lb.top { top: 0; }
+#replay .lb.bottom { bottom: 0; }
+#replay .tag { position: absolute; top: calc(11vh + 14px); left: 24px; font-family: Impact, 'Arial Black', sans-serif; font-size: 24px; letter-spacing: 3px; color: #fff; background: #d41f2a; padding: 3px 12px 4px; box-shadow: 0 4px 14px rgba(0,0,0,0.5); }
+#replay .tag::before { content: '\25CF  '; animation: recblink 1s steps(2, start) infinite; }
+@keyframes recblink { to { visibility: hidden; } }
+#replay .skip { position: absolute; bottom: calc(11vh + 10px); right: 20px; font-size: 12px; color: rgba(255,255,255,0.6); letter-spacing: 0.5px; }
+.inj { display: flex; gap: 4px; margin-top: 12px; min-height: 14px; flex-wrap: wrap; }
+.right .inj { justify-content: flex-end; }
+.inj b { font-size: 9px; letter-spacing: 1px; padding: 1px 5px; border-radius: 2px; color: #111; font-weight: bold; }
+.inj b.l1 { background: #ffd34d; }
+.inj b.l2 { background: #ff9a3d; }
+.inj b.l3 { background: #ff4a4a; color: #fff; }
+.sel-rank { margin-top: 3px; font-size: 12px; color: #ffcf3a; letter-spacing: 0.5px; font-weight: bold; }
+.sel-rank.champ { color: #ffe680; text-shadow: 0 0 10px rgba(255,200,0,0.7); }
+@media (max-width: 950px), (max-height: 520px) {
+  #replay .tag { font-size: 15px; top: calc(11vh + 6px); left: 12px; }
+  #replay .skip { font-size: 9px; }
+  .inj { margin-top: 3px; min-height: 0; }
+  .inj b { font-size: 7px; padding: 0 3px; }
+  .sel-rank { font-size: 10px; }
 }
