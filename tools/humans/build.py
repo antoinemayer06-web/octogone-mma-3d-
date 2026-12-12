@@ -220,12 +220,171 @@ def eye_texture(color, res=256):
 
 
 # ----------------------------------------------------------------------------- construction
+PRESETS = {}
+
+
+def body_targets(rc):
+    """Cibles du combattant : préréglages communs (visage d'homme, corps d'athlète...) puis les siennes."""
+    t = {}
+    for pr in rc.get('presets', []):
+        t.update(PRESETS[pr])
+    t.update(rc.get('targets', {}))
+    return t
+
+
+def body_vertices(V0, macro, targets):
+    w = mh.macro_targets(macro)
+    w.update(mh.expand_sided(targets))
+    return mh.apply_targets(V0, w) * 0.1  # décimètres -> mètres
+
+
+def smooth_shoulder_weights(W, V, bodyv, To, J, radius=0.14, iters=10):
+    """Poids de peau lissés autour des épaules : la peau glisse au lieu de se plier net
+    (poitrine qui gonflait, épaule qui s'écrasait quand le bras monte ou croise devant)."""
+    P = V[bodyv]
+    n = len(P)
+    Wb = W[bodyv].astype(np.float64)
+    a = np.concatenate([To[:, 0], To[:, 1], To[:, 2], To[:, 1], To[:, 2], To[:, 0]])
+    b = np.concatenate([To[:, 1], To[:, 2], To[:, 0], To[:, 0], To[:, 1], To[:, 2]])
+    e = np.unique(np.stack([a, b], 1), axis=0)
+    deg = np.bincount(e[:, 0], minlength=n).astype(np.float64)
+    f = np.zeros(n)
+    for side in ('Left', 'Right'):
+        d = np.linalg.norm(P - J[f'mixamorig:{side}Arm'], axis=1)
+        f = np.maximum(f, smoothstep(radius, radius * 0.3, d))
+    alpha = 0.65 * f
+    for _ in range(iters):
+        acc = np.zeros_like(Wb)
+        np.add.at(acc, e[:, 0], Wb[e[:, 1]])
+        avg = acc / np.maximum(deg, 1)[:, None]
+        Wb += alpha[:, None] * (avg - Wb)
+    Wb /= np.maximum(Wb.sum(1, keepdims=True), 1e-9)
+    W = W.copy()
+    W[bodyv] = Wb.astype(W.dtype)
+    return W
+
+
+def veins(p, J, strength, seed=7):
+    """Veines superficielles (hauteur pour la carte de relief) : avant-bras et biceps."""
+    H = np.zeros(len(p), np.float32)
+    rng = np.random.RandomState(seed)
+    for side in ('Left', 'Right'):
+        segs = [
+            # début, fin, côté visible (devant), étalement angulaire, nombre de veines, largeur (m)
+            (f'{side}ForeArm', f'{side}Hand', np.array([0.0, 0.0, 1.0]), 2.0, 3, 0.0034),
+            (f'{side}Arm', f'{side}ForeArm', np.array([0.0, 0.0, 1.0]), 0.9, 2, 0.0032),
+        ]
+        for a_n, b_n, front, spread, nv, wd in segs:
+            A = J['mixamorig:' + a_n]
+            B = J['mixamorig:' + b_n]
+            ax = B - A
+            L2 = ax @ ax
+            t = ((p - A) @ ax) / L2
+            q = p - A - t[:, None] * ax
+            r = np.linalg.norm(q, axis=1)
+            m = (t > 0.0) & (t < 1.0) & (r < 0.07)
+            if not m.any():
+                continue
+            u = ax / np.sqrt(L2)
+            e1 = front - (front @ u) * u
+            e1 /= np.linalg.norm(e1)
+            e2 = np.cross(u, e1)
+            qm = q[m]
+            th = np.arctan2(qm @ e2, qm @ e1)
+            tm = t[m]
+            rm = r[m]
+            h = np.zeros(m.sum(), np.float32)
+            for k in range(nv):
+                th0 = rng.uniform(-0.5, 0.5) * spread
+                amp = rng.uniform(0.12, 0.3)
+                fr = rng.uniform(1.2, 2.6)
+                ph = rng.uniform(0, 6.28)
+                path = th0 + amp * np.sin(tm * fr * np.pi + ph) + 0.08 * np.sin(tm * 11.0 + ph * 2)
+                dth = np.angle(np.exp(1j * (th - path)))
+                d = dth * rm
+                env = smoothstep(0.02, 0.2, tm) * smoothstep(0.98, 0.75, tm)
+                h += (np.exp(-(d / wd) ** 2) * env * rng.uniform(0.7, 1.0)).astype(np.float32)
+                # petite branche qui rejoint la voisine
+                if k == 0:
+                    b0, b1 = rng.uniform(0.3, 0.5), rng.uniform(0.55, 0.75)
+                    tb = np.clip((tm - b0) / (b1 - b0), 0, 1)
+                    pathb = path + (rng.choice([-1, 1]) * 0.6 * spread / 2) * tb
+                    db = np.angle(np.exp(1j * (th - pathb))) * rm
+                    envb = smoothstep(b0, b0 + 0.04, tm) * smoothstep(b1, b1 - 0.04, tm)
+                    h += (np.exp(-(db / (wd * 0.8)) ** 2) * envb * 0.7).astype(np.float32)
+            H[m] += np.minimum(h, 1.2)
+    return H * strength
+
+
+def anatomy(p, nrm, cv, areo, J):
+    """Sillons anatomiques peints (0..1) : abdominaux, ligne blanche, ligne en V, bas des pectoraux,
+    sternum, dentelés, gouttière de la colonne. Le maillage de base est trop grossier pour les montrer."""
+    G = np.zeros(len(p), np.float32)
+    nip = {}
+    for sd in (1, -1):
+        m = (areo > 0.5) & (p[:, 0] * sd > 0) & (p[:, 2] > 0)
+        if m.sum() < 5:
+            return G
+        nip[sd] = p[m].mean(0)
+    cx = (nip[1][0] + nip[-1][0]) / 2
+    nipY = (nip[1][1] + nip[-1][1]) / 2
+    k = abs(nip[1][0] - nip[-1][0]) / 0.2  # échelle (écart des tétons ≈ 20 cm)
+    u = p[:, 0] - cx
+    a = np.abs(u)
+    v = p[:, 1]
+    front = smoothstep(0.1, 0.35, nrm[:, 2])
+    back = smoothstep(0.1, 0.35, -nrm[:, 2])
+    hipsY = J['mixamorig:Hips'][1]
+    # nombril : creux le plus marqué au centre de l'abdomen
+    m = (front > 0.5) & (a < 0.012 * k) & (v > hipsY) & (v < nipY - 0.12 * k)
+    navY = v[m][np.argmin(cv[m])] if m.any() else hipsY + 0.08 * k
+    xiY = nipY - 0.065 * k
+    def band(x, w):
+        return np.exp(-(x / w) ** 2)
+    # ligne blanche (entre les deux colonnes d'abdominaux)
+    G += 0.8 * band(u, 0.0042 * k) * smoothstep(navY - 0.07 * k, navY - 0.03 * k, v) * smoothstep(xiY + 0.02 * k, xiY - 0.01 * k, v) * front
+    # intersections tendineuses (le « six-pack »)
+    inner = smoothstep(0.004 * k, 0.012 * k, a) * smoothstep(0.085 * k, 0.062 * k, a)
+    for f, dep in ((0.03, 0.6), (0.38, 0.85), (0.72, 0.75)):
+        vi = navY + f * (xiY - navY) + 0.008 * k * (a / (0.08 * k))
+        G += dep * band(v - vi, 0.0048 * k) * inner * front
+    # bord externe des grands droits
+    ub = 0.079 * k - 0.026 * k * smoothstep(navY, navY - 0.09 * k, v)
+    G += 0.7 * band(a - ub, 0.006 * k) * smoothstep(navY - 0.1 * k, navY - 0.06 * k, v) * smoothstep(xiY + 0.015 * k, xiY - 0.01 * k, v) * front
+    # pli de l'aine (ligne en V)
+    t = np.clip((a - 0.045 * k) / (0.075 * k), 0, 1)
+    vV = navY - 0.13 * k + t * 0.11 * k
+    G += 0.7 * band(v - vV, 0.007 * k) * smoothstep(0.035 * k, 0.05 * k, a) * smoothstep(0.13 * k, 0.11 * k, a) * front
+    # bas des pectoraux : ombre sous le muscle, qui remonte vers l'aisselle
+    vp = nipY - 0.05 * k + 4.0 * np.maximum(0, a - 0.09 * k) ** 1.5 / np.sqrt(k) + 0.012 * k * smoothstep(0.035 * k, 0.0, a)
+    dv = v - vp
+    pec = (band(dv, 0.007 * k) + 0.45 * smoothstep(0.0, -0.012 * k, dv) * smoothstep(-0.045 * k, -0.015 * k, dv))
+    G += 0.75 * pec * smoothstep(0.006 * k, 0.02 * k, a) * smoothstep(0.18 * k, 0.14 * k, a) * front
+    # sillon du sternum entre les pectoraux
+    G += 0.55 * band(u, 0.006 * k) * smoothstep(xiY - 0.01 * k, xiY + 0.02 * k, v) * smoothstep(nipY + 0.09 * k, nipY + 0.05 * k, v) * front
+    # dentelés (côtés de la cage thoracique)
+    side = smoothstep(0.2, 0.5, np.abs(nrm[:, 0])) * smoothstep(-0.05, 0.25, nrm[:, 2])
+    s0 = nipY - 0.13 * k
+    ser = 0.5 + 0.5 * np.cos((v - s0 + 0.7 * (a - 0.12 * k)) * 2 * np.pi / (0.026 * k))
+    G += 0.45 * ser ** 3 * smoothstep(s0, s0 + 0.02 * k, v) * smoothstep(nipY - 0.01 * k, nipY - 0.04 * k, v) * smoothstep(0.11 * k, 0.13 * k, a) * smoothstep(0.19 * k, 0.16 * k, a) * side
+    # gouttière de la colonne vertébrale (muscles érecteurs de part et d'autre)
+    G += 0.6 * band(u, 0.007 * k) * smoothstep(hipsY + 0.02 * k, hipsY + 0.08 * k, v) * smoothstep(nipY + 0.12 * k, nipY + 0.02 * k, v) * back
+    return np.clip(G, 0, 1.2)
+
+
 def build(fid, rc, base):
     V0, VT, faces = base
     print(f'== {fid}')
-    w = mh.macro_targets(rc['macro'])
-    w.update(mh.expand_sided(rc.get('targets', {})))
-    V = mh.apply_targets(V0, w) * 0.1  # décimètres -> mètres
+    tg = body_targets(rc)
+    V = body_vertices(V0, rc['macro'], tg)
+    # variantes (morphs) : même maillage, autre corps (ex. : musculature gagnée à l'entraînement)
+    morphV = {}
+    for mname, mdef in rc.get('morphs', {}).items():
+        macro = dict(rc['macro'])
+        macro.update(mdef.get('macro', {}))
+        t2 = dict(tg)
+        t2.update(mdef.get('targets', {}))
+        morphV[mname] = body_vertices(V0, macro, t2)
     rig, weights, cubes = mh.load_rig(faces)
 
     # ---- maillage du corps (sommets dupliqués aux coutures UV)
@@ -258,6 +417,8 @@ def build(fid, rc, base):
     ground = Po[:, 1].min()
     V[:, 1] -= ground
     Po = V[bodyv]
+    for Vm in morphV.values():
+        Vm[:, 1] -= Vm[bodyv, 1].min()
 
     # ---- squelette
     J = {}
@@ -303,11 +464,14 @@ def build(fid, rc, base):
         moved = W[:, ai] * f
         W[:, ai] -= moved
         W[:, ni] += moved
+    W = smooth_shoulder_weights(W, V, bodyv, To, J)
 
     # ---- yeux
     eyes = {}
+    eye_verts = {}
     for side, g in (('l', 'helper-l-eye'), ('r', 'helper-r-eye')):
         ev = mh.group_vertices(faces, g)
+        eye_verts[side] = ev
         c = V[ev].mean(axis=0)
         rad = (V[ev].max(0) - V[ev].min(0)).max() / 2
         eyes[side] = (c, rad)
@@ -394,12 +558,18 @@ def build(fid, rc, base):
     hline = hl * 0.21 + (hl + 0.07) * 0.5 * np.cos(th) + (-0.0025 - hl * 0.21) * np.cos(2 * th)
     skullC = eyeC + np.array([0, 0.03, -0.085])
     dsk = np.linalg.norm(p - skullC, axis=1)
-    scalp = smoothstep(hline - 0.006, hline + 0.012, rel[:, 1]) * (1 - smoothstep(0.5, 0.9, ears))
+    scalp = smoothstep(hline - 0.008, hline + 0.016, rel[:, 1]) * (1 - smoothstep(0.5, 0.9, ears))
     scalp *= smoothstep(-0.12, -0.08, rel[:, 1])
     dens = hair.get('density', 0.7)
     speck = value_noise3(p, 900, seed=9)
-    hairA = np.clip(scalp * dens * (0.8 + 0.25 * value_noise3(p, 2600, seed=22) + 0.15 * speck), 0, 1)
-    if hair.get('style') == 'bald':
+    # coupe : 'fade' (côtés et nuque dégradés), 'crew' (dessus plus fourni), 'buzz' (ras uniforme)
+    # -> plus d'effet « casque » : le cuir chevelu apparaît sur les côtés et dans la nuque
+    style = hair.get('style', 'buzz')
+    crown = smoothstep(0.0, 0.075, rel[:, 1])
+    side_d = {'fade': 0.22, 'crew': 0.5, 'buzz': 0.72}.get(style, 0.72)
+    dmap = side_d + (1 - side_d) * crown
+    hairA = np.clip(scalp * dens * dmap * (0.8 + 0.25 * value_noise3(p, 2600, seed=22) + 0.15 * speck), 0, 1)
+    if style == 'bald':
         hairA *= 0.12
     col = col * (1 - hairA[:, None]) + hcol[None, :] * hairA[:, None]
 
@@ -426,30 +596,29 @@ def build(fid, rc, base):
         ex = eyes['l' if s > 0 else 'r'][0]
         d = p - ex
         dx = d[:, 0] * s  # vers l'extérieur
-        arch = 0.021 + 0.004 * np.cos((dx - 0.006) / 0.025 * 1.3) - 0.004 * smoothstep(0.012, 0.03, dx)
-        thick = 0.0042 + 0.0016 * smoothstep(0.02, -0.01, dx)
+        arch = 0.0175 + 0.004 * np.cos((dx - 0.006) / 0.025 * 1.3) - 0.004 * smoothstep(0.012, 0.03, dx)
+        thick = 0.0048 + 0.0018 * smoothstep(0.02, -0.01, dx)
         b = smoothstep(thick, thick * 0.5, np.abs(d[:, 1] - arch)) * smoothstep(-0.016, -0.008, dx) * smoothstep(0.034, 0.024, dx)
         b *= smoothstep(-0.02, 0.0, d[:, 2]) * (0.55 + 0.6 * value_noise3(p, 1500, seed=3))
         col = col * (1 - b[:, None] * 0.85) + brow_c[None, :] * b[:, None] * 0.85
 
+    # cils et bord des paupières : liseré sombre là où la peau touche le globe oculaire
+    for sd in ('l', 'r'):
+        ec, er = eyes[sd]
+        d = np.linalg.norm(p - ec, axis=1)
+        dy = (p[:, 1] - ec[1]) / er
+        ring = smoothstep(er * 1.32, er * 1.06, d) * smoothstep(0.1, 0.45, (p[:, 2] - ec[2]) / er)
+        lash = ring * np.where(dy > -0.15, 0.85, 0.35)
+        col *= (1 - lash * 0.75)[:, None]
+
     # relief musculaire + occlusion
     cdef = rc.get('definition', 0.6)
-    col *= (1 + np.clip(cvT, -2, 2)[:, None] * 0.13 * cdef)
+    anat = anatomy(p, n, cvT, areo, J) * min(1.2, cdef)
+    col *= (1 - 0.2 * anat)[:, None]
+    col *= (1 + np.clip(cvT, -2, 2)[:, None] * 0.09 * cdef)
     col *= (0.35 + 0.65 * aoT ** 1.3)[:, None]
 
-    # tatouages simples (bandes tribales sur le bras / dos) en option
-    tat = rc.get('tattoo')
-    if tat:
-        jn = f"mixamorig:{tat['side']}Arm"
-        a0, a1 = J[jn], J[f"mixamorig:{tat['side']}ForeArm"]
-        ax = a1 - a0
-        t = ((p - a0) @ ax) / (ax @ ax)
-        q = p - a0 - t[:, None] * ax
-        ang = np.arctan2(q[:, 1], q[:, 2])
-        band = (t > 0.25) & (t < 0.85)
-        pat = np.sin(ang * 3 + t * 14) + 0.6 * np.sin(ang * 7 - t * 25)
-        ink = band * smoothstep(0.55, 0.85, pat) * (np.linalg.norm(q, axis=1) < 0.08)
-        col = col * (1 - ink[:, None] * 0.8) + np.array([0.02, 0.025, 0.035]) * ink[:, None] * 0.8
+    # (tatouages : posés en jeu, sur la peau, par le salon de tatouage de la boutique)
 
     # rugosité : peau légèrement grasse, plus mate sur les cheveux
     rough = 0.55 - 0.08 * smoothstep(0.3, 1.0, face_front) + 0.1 * hairA - 0.05 * np.clip(cvT, 0, 1)
@@ -459,6 +628,25 @@ def build(fid, rc, base):
 
     col = lin_to_srgb(col)
     color_img = Image.fromarray((col.reshape(TEX, TEX, 3) * 255).astype(np.uint8))
+
+    # ---- carte de relief (normal map) : grain de peau, définition musculaire, veines, cheveux ras
+    print('   relief…')
+    from scipy.ndimage import gaussian_filter
+    cv_img = gaussian_filter(np.clip(cvT, -2.5, 2.5).reshape(TEX, TEX), 3.0)
+    Hh = cv_img * 1.4 * cdef
+    Hh -= gaussian_filter(anat.reshape(TEX, TEX), 1.2) * 2.4
+    Hh += ((value_noise3(p, 420, seed=31) - 0.5) * 0.14).reshape(TEX, TEX)
+    Hh += ((value_noise3(p, 1100, seed=32) - 0.5) * 0.1).reshape(TEX, TEX)
+    vs = rc.get('veins', cdef * 0.8)
+    if vs > 0:
+        Hh += gaussian_filter(veins(p, J, vs).reshape(TEX, TEX), 0.8) * 2.2
+    Hh += (hairA * (value_noise3(p, 900, seed=33) - 0.5) * 1.2).reshape(TEX, TEX)
+    Hh *= (1 - np.clip(shT, 0, 1)).reshape(TEX, TEX)
+    gy, gx = np.gradient(Hh.astype(np.float64))
+    nx, ny, nz = -gx, gy, np.ones_like(gx)
+    ln = np.sqrt(nx * nx + ny * ny + nz * nz)
+    nmap = np.stack([nx / ln, ny / ln, nz / ln], -1)
+    normal_img = Image.fromarray(((nmap * 0.5 + 0.5) * 255).clip(0, 255).astype(np.uint8)).resize((TEX // 2, TEX // 2), Image.LANCZOS)
     rough = np.clip(rough, 0, 1).reshape(TEX, TEX)
     # métal/rugosité glTF : G = rugosité, B = métal
     mr = np.zeros((TEX // 2, TEX // 2, 3), np.uint8)
@@ -481,6 +669,20 @@ def build(fid, rc, base):
     off = 0.009 + 0.024 * smoothstep(0.8, 0.0, hy) * sh.get('loose', 1.0)
     SP += SN * off[:, None]
     STT = srm[ST]
+    # variantes : mêmes sommets du short, posés sur l'autre corps
+    morphData = {}
+    for mname, Vm in morphV.items():
+        Pm = Vm[bodyv]
+        Nm = normals(Pm, To)
+        SPm = Pm[sv].copy()
+        SPm[:, 1] = np.clip(SPm[:, 1], cutY, waistY)
+        SPm += Nm[sv] * off[:, None]
+        eyeD = {sd: Vm[eye_verts[sd]].mean(axis=0) - eyes[sd][0] for sd in ('l', 'r')}
+        morphData[mname] = {
+            'body': ((Vm[vid] - V[vid]), Nm[remap[vid]] - No[remap[vid]]),
+            'shorts': (SPm - SP, Nm[sv] - SN),
+            'eyes': eyeD,
+        }
     SPv = bodyv[sv]  # sommet d'origine (pour les poids)
     # couleurs du short (par sommet) : fond, bandes latérales, ceinture, ourlet
     scol = hexrgb(sh.get('color', '#b3141c'))
@@ -544,7 +746,25 @@ def build(fid, rc, base):
     buf = io.BytesIO()
     mr_img.save(buf, 'JPEG', quality=90)
     tex_mr = g.image(buf.getvalue(), 'image/jpeg')
-    skin_mat = g.material({'name': 'skin', 'pbrMetallicRoughness': {'baseColorTexture': {'index': tex_c}, 'metallicRoughnessTexture': {'index': tex_mr}, 'metallicFactor': 0.0, 'roughnessFactor': 1.0}})
+    buf = io.BytesIO()
+    normal_img.save(buf, 'JPEG', quality=92)
+    tex_n = g.image(buf.getvalue(), 'image/jpeg')
+    skin_mat = g.material({'name': 'skin', 'pbrMetallicRoughness': {'baseColorTexture': {'index': tex_c}, 'metallicRoughnessTexture': {'index': tex_mr}, 'metallicFactor': 0.0, 'roughnessFactor': 1.0},
+                           'normalTexture': {'index': tex_n, 'scale': 1.0}})
+    mnames = list(morphData)
+
+    def morph_targets(part, side=None, nv=0):
+        out = []
+        for mn in mnames:
+            md = morphData[mn]
+            if part == 'eyes':
+                dP = np.tile(md['eyes'][side], (nv, 1))
+                dN = np.zeros((nv, 3))
+            else:
+                dP, dN = md[part]
+            out.append({'POSITION': g.accessor(dP.astype(np.float32), 'VEC3', 34962, True),
+                        'NORMAL': g.accessor(dN.astype(np.float32), 'VEC3', 34962)})
+        return out
     buf = io.BytesIO()
     eye_texture(rc.get('eyes', '#5a3b22')).save(buf, 'JPEG', quality=90)
     tex_e = g.image(buf.getvalue(), 'image/jpeg')
@@ -561,6 +781,8 @@ def build(fid, rc, base):
             'WEIGHTS_0': g.accessor(w_, 'VEC4', 34962)},
             'indices': g.accessor(T_.reshape(-1).astype(np.uint16 if T_.max() < 65535 else np.uint32), 'SCALAR', 34963),
             'material': skin_mat})
+        if mnames:
+            prims[-1]['targets'] = morph_targets('body')
     shorts_mat = g.material({'name': 'shorts', 'pbrMetallicRoughness': {'baseColorFactor': [1, 1, 1, 1], 'metallicFactor': 0.0, 'roughnessFactor': 0.8}, 'doubleSided': True})
     SP, SN, STT, SPv, SC = shorts_part
     j_, w_ = jw(SPv)
@@ -572,8 +794,10 @@ def build(fid, rc, base):
         'WEIGHTS_0': g.accessor(w_, 'VEC4', 34962)},
         'indices': g.accessor(STT.reshape(-1).astype(np.uint16), 'SCALAR', 34963),
         'material': shorts_mat})
+    if mnames:
+        prims[-1]['targets'] = morph_targets('shorts')
     head_i = bidx['mixamorig:Head']
-    for EP, EN, EUV, ET in eye_parts:
+    for (EP, EN, EUV, ET), eside in zip(eye_parts, ('l', 'r')):
         nv = len(EP)
         jj = np.zeros((nv, 4), np.uint8); jj[:, 0] = head_i
         ww = np.zeros((nv, 4), np.float32); ww[:, 0] = 1
@@ -585,7 +809,13 @@ def build(fid, rc, base):
             'WEIGHTS_0': g.accessor(ww, 'VEC4', 34962)},
             'indices': g.accessor(ET.reshape(-1).astype(np.uint16), 'SCALAR', 34963),
             'material': eye_mat})
-    g.j['meshes'].append({'name': fid, 'primitives': prims})
+        if mnames:
+            prims[-1]['targets'] = morph_targets('eyes', eside, nv)
+    mesh = {'name': fid, 'primitives': prims}
+    if mnames:
+        mesh['weights'] = [0.0] * len(mnames)
+        mesh['extras'] = {'targetNames': mnames}
+    g.j['meshes'].append(mesh)
     height = float(J['mixamorig:HeadTop_End'][1])
     mesh_node = g.node({'name': fid, 'mesh': 0, 'skin': 0,
                         'extras': {'ironcage': {'gloves': False, 'recolor': False, 'height': round(height, 3)}}})
@@ -601,7 +831,8 @@ def build(fid, rc, base):
 
 def main():
     recipes = json.load(open(os.path.join(HERE, 'fighters.json')))
-    ids = sys.argv[1:] or list(recipes)
+    PRESETS.update(recipes.pop('_presets', {}))
+    ids = sys.argv[1:] or [k for k in recipes if not k.startswith('_')]
     base = mh.load_obj()
     for fid in ids:
         build(fid, recipes[fid], base)

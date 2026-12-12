@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
-    <meta name="description" content="Mayer Fighting Club (MFC) : combat de MMA réaliste en 3D. Monte au classement MFC jusqu'à la ceinture de champion." />
+    <meta name="description" content="Mayer Fighting Club (MFC) : combat de MMA réaliste en 3D. Gagne des combats, de l'argent et des ceintures, entraîne-toi et équipe ton combattant." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -25,13 +25,18 @@
 
     <div id="menu" class="screen hidden">
       <div class="logo big">MAYER <span>FIGHTING CLUB</span></div>
-      <div class="subtitle">MFC · combat MMA 3D · monte au classement jusqu'à la ceinture</div>
+      <div class="subtitle">MFC · combat MMA 3D · trois catégories de poids, trois ceintures</div>
+      <div class="menu-wallet" id="menu-wallet"></div>
       <div class="menu-buttons">
-        <button id="btn-play" class="primary">Carrière</button>
-        <button id="btn-violence" data-setting="violence">Violence : <b></b></button>
-        <button id="btn-quality" data-setting="quality">Qualité : <b></b></button>
-        <button id="btn-sound">Son et musique</button>
-        <button id="btn-controls">Contrôles</button>
+        <button id="btn-play" class="primary">Compétition</button>
+        <button id="btn-shop">Boutique <small>gants · shorts · tatouages</small></button>
+        <button id="btn-gym">Salle de sport <small>entraînements</small></button>
+        <div class="menu-small">
+          <button id="btn-violence" data-setting="violence">Violence : <b></b></button>
+          <button id="btn-quality" data-setting="quality">Qualité : <b></b></button>
+          <button id="btn-sound">Son et musique</button>
+          <button id="btn-controls">Contrôles</button>
+        </div>
       </div>
       <div class="matchup">
         <div class="corner red"><i></i><span id="menu-p1"></span></div>
@@ -50,7 +55,7 @@
         </div>
         <div class="sel-vs">VS</div>
         <div class="sel-col blue">
-          <h3>CLASSEMENT MFC <small>bats-les un par un jusqu'à la ceinture de champion</small></h3>
+          <h3 id="sel-ladder-title">COMPÉTITION</h3>
           <div class="sel-list" id="sel-enemy-list"></div>
           <div class="sel-detail" id="sel-enemy-detail"></div>
         </div>
@@ -59,6 +64,31 @@
         <button id="btn-sel-back">Retour</button>
         <button id="btn-sel-fight" class="primary">Combattre !</button>
       </div>
+    </div>
+
+    <div id="shop" class="screen side hidden">
+      <div class="side-panel">
+        <div class="side-head"><h2>BOUTIQUE</h2><div class="wallet" id="shop-money"></div></div>
+        <div class="tabs" id="shop-tabs">
+          <button data-tab="gloves">Gants</button>
+          <button data-tab="shorts">Shorts</button>
+          <button data-tab="tattoos">Tatouages</button>
+        </div>
+        <div class="shop-list" id="shop-list"></div>
+        <div class="side-foot"><span class="tip" id="shop-msg">Touche un article pour l'essayer.</span><button id="btn-shop-back">Retour</button></div>
+      </div>
+      <div class="side-view" id="shop-view"><span>Glisse pour tourner autour du combattant</span></div>
+    </div>
+
+    <div id="gym" class="screen side hidden">
+      <div class="side-panel">
+        <div class="side-head"><h2>SALLE DE SPORT</h2><div class="wallet" id="gym-money"></div></div>
+        <p class="tip">Chaque séance améliore une qualité pour toujours. Plus tu t'entraînes, plus ton corps se muscle.</p>
+        <div class="gym-list" id="gym-list"></div>
+        <div class="gym-body"><label>Musculature</label><div class="sbar"><i id="gym-muscle"></i></div></div>
+        <div class="side-foot"><span class="tip" id="gym-msg"></span><button id="btn-gym-back">Retour</button></div>
+      </div>
+      <div class="side-view" id="gym-view"><span>Glisse pour tourner autour du combattant</span></div>
     </div>
 
     <div id="controls" class="screen modal hidden">
@@ -72,11 +102,11 @@
           <div>Maintenir une frappe</div><div>Coup chargé : plus on maintient, plus il fait mal (mais on est plus exposé)</div>
           <div><kbd>P</kbd></div><div>Attaque spéciale (quand la jauge SPÉCIAL est pleine)</div>
           <div><kbd>Espace</kbd> (maintenir)</div><div>Bloquer (coûte de la stamina). On peut frapper sans lâcher la garde</div>
-          <div><kbd>Shift</kbd></div><div>Esquiver (+ direction : côté ou arrière). Juste après une esquive réussie : contre-attaque bonus</div>
+          <div><kbd>Shift</kbd></div><div>Esquiver : seul = rotation du buste (évite les coups à la tête) ; + <kbd>D</kbd> = passer dessous (attention aux uppercuts et genoux) ; + <kbd>Q</kbd> = reculer ; + <kbd>Z</kbd>/<kbd>S</kbd> = pas de côté. Juste après une esquive réussie : contre-attaque bonus</div>
           <div><kbd>Échap</kbd></div><div>Pause</div>
           <div><kbd>Entrée</kbd></div><div>Passer la pause entre les rounds</div>
         </div>
-        <p class="tip">Enchaînez vos frappes en rythme : une main après l'autre part vite, le même bras ou un coup de pied demande un peu plus de temps. Lever la garde au dernier moment = parade. L'énergie basse rend vos coups lents et faibles. Frapper à la bonne distance fait plus mal ; répéter toujours le même coup fatigue et fait moins mal. Un œil gonflé voit mal les coups qui arrivent de son côté.</p>
+        <p class="tip">Enchaînez vos frappes en rythme : une main après l'autre part vite, le même bras ou un coup de pied demande un peu plus de temps. Lever la garde au dernier moment = parade ; on peut aussi couper la fin d'un coup pour remonter la garde. L'énergie basse rend vos coups lents et faibles, et chaque round laisse une fatigue de fond. Frapper à la bonne distance fait plus mal ; répéter toujours le même coup fatigue et fait moins mal. Un œil gonflé voit mal les coups qui arrivent de son côté.</p>
         <button id="btn-controls-close" class="primary">OK</button>
       </div>
     </div>
@@ -112,7 +142,7 @@
             <div class="hbar"><label>CORPS</label><div class="track"><div class="fill" id="p1-body"></div></div></div>
             <div class="hbar"><label>JAMBES</label><div class="track"><div class="fill" id="p1-legs"></div></div></div>
           </div>
-          <div class="stam"><div class="fill" id="p1-stam"></div></div>
+          <div class="stam"><div class="fill" id="p1-stam"></div><div class="cap" id="p1-stamcap"></div></div>
           <div class="spec"><div class="fill" id="p1-spec"></div><span>SPÉCIAL</span></div>
           <div class="inj" id="p1-inj"></div>
         </div>
@@ -128,7 +158,7 @@
             <div class="hbar"><label>CORPS</label><div class="track"><div class="fill" id="p2-body"></div></div></div>
             <div class="hbar"><label>JAMBES</label><div class="track"><div class="fill" id="p2-legs"></div></div></div>
           </div>
-          <div class="stam"><div class="fill" id="p2-stam"></div></div>
+          <div class="stam"><div class="fill" id="p2-stam"></div><div class="cap" id="p2-stamcap"></div></div>
           <div class="spec"><div class="fill" id="p2-spec"></div><span>SPÉCIAL</span></div>
           <div class="inj" id="p2-inj"></div>
         </div>
@@ -181,7 +211,7 @@
         <table id="end-stats"></table>
         <div class="end-buttons">
           <button id="btn-rematch" class="primary">Revanche</button>
-          <button id="btn-career">Carrière</button>
+          <button id="btn-career">Compétition</button>
           <button id="btn-menu">Menu principal</button>
         </div>
       </div>

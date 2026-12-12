@@ -66,6 +66,7 @@ export function createFighterMaterial(colors, dmgTexture, base = null, recolorSh
     uImpactN: { value: new THREE.Vector3(0, 0, 1) },
     uImpactT: { value: 0 },
     uImpactR: { value: 0.0016 },
+    tatMap: { value: null },
   };
   if (injury) mat.defines = { ...(mat.defines || {}), MFC_INJURY: '' };
   mat.userData.uniforms = uniforms;
@@ -108,6 +109,9 @@ export function createFighterMaterial(colors, dmgTexture, base = null, recolorSh
         uniform vec3 regionColors[4]; uniform sampler2D dmgMap; uniform float sweat; uniform float flash;
         uniform float useRegion; uniform float recolor;
         varying float vRegion; float skinMask; float bloodMask;
+        #ifdef MFC_TATTOO
+        uniform sampler2D tatMap;
+        #endif
         #ifdef MFC_INJURY
         varying float vSwell;
         #endif`,
@@ -131,6 +135,14 @@ export function createFighterMaterial(colors, dmgTexture, base = null, recolorSh
           }
         }
         bloodMask = 0.0;
+        #if defined(MFC_TATTOO) && defined(USE_MAP)
+        {
+          // tatouages : l'encre est sous la peau (teintée par elle, un peu passée)
+          vec4 tt = texture2D(tatMap, vMapUv);
+          vec3 ink = tt.rgb * mix(vec3(1.0), diffuseColor.rgb * 1.7, 0.3);
+          diffuseColor.rgb = mix(diffuseColor.rgb, ink, tt.a * 0.88);
+        }
+        #endif
         #if defined(MFC_INJURY) && defined(USE_MAP)
         {
           vec4 dm = texture2D(dmgMap, vMapUv);
@@ -153,7 +165,7 @@ export function createFighterMaterial(colors, dmgTexture, base = null, recolorSh
         #endif`,
       );
   };
-  mat.customProgramCacheKey = () => 'fighterMat' + (base ? (base.map ? 'T' : 'B') : 'R') + (injury ? 'I' : '');
+  mat.customProgramCacheKey = () => 'fighterMat' + (base ? (base.map ? 'T' : 'B') : 'R') + (injury ? 'I' : '') + ('MFC_TATTOO' in (mat.defines || {}) ? 't' : '');
   return mat;
 }
 

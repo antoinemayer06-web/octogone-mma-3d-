@@ -40,7 +40,7 @@ export default defineConfig({
           {
             urlPattern: /models\/fighters\/.*\.glb$/,
             handler: 'StaleWhileRevalidate',
-            options: { cacheName: 'fighters', expiration: { maxEntries: 12 } },
+            options: { cacheName: 'fighters', expiration: { maxEntries: 20 } },
           },
         ],
       },

@@ -103,6 +103,11 @@ export function prepareTemplate(scene, label = 'modèle') {
       out[i * 3 + 2] = v.z;
     }
     restOf.set(o, out);
+    // positions de repos gardées : tatouages et motifs de short y sont projetés en jeu (look.js)
+    o.geometry.userData.rest = out;
+    // passage normales du fichier -> espace du personnage (pour projeter les tatouages)
+    o.geometry.userData.restNm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+    o.geometry.userData.restScale = new THREE.Vector3().setFromMatrixScale(o.matrixWorld).x;
     prepareGeometry(o.geometry, out, ref);
   });
   // blessures : sites anatomiques repérés à partir des yeux et des os (modèles texturés)
@@ -119,6 +124,11 @@ export function prepareTemplate(scene, label = 'modèle') {
     const m = Array.isArray(o.material) ? o.material[0] : o.material;
     if (m?.map && o.geometry.attributes.uv && (!skin || o.geometry.attributes.position.count > skin.geometry.attributes.position.count)) skin = o;
   }
+  // articulations (espace du personnage) : repères des tatouages
+  const joints = {};
+  for (const [k, b] of Object.entries(bones)) joints[k] = wp(b);
+  container.userData.joints = joints;
+  if (skin) skin.geometry.userData.joints = joints;
   if (skin && eyes.length === 2) {
     eyes.sort((a, b) => b.x - a.x); // gauche du combattant (+X) d'abord
     const b = {};

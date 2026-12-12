@@ -5,9 +5,10 @@ import { Game } from './game.js';
 import { HUD, renderEndScreen } from './hud.js';
 import { Audio } from './audio.js';
 import { SLOT_KEYS, SPECIAL_KEY } from './moves.js';
-import { initSelect, selectedPair } from './select.js';
-import { recordResult } from './career.js';
-import { LEVELS, rankLabel } from './roster.js';
+import { initSelect, selectedPair, euros } from './select.js';
+import { initShop, initGym } from './shop.js';
+import { career, recordResult } from './career.js';
+import { CLASSES, rankLabel } from './roster.js';
 import { prepareTemplate } from './rig.js';
 import { initTouch, isTouchDevice } from './touch.js';
 
@@ -30,6 +31,8 @@ function moveDirFromKeys() {
   if (keys.has('q') || keys.has('a') || keys.has('arrowleft')) return 'back';
   if (keys.has('z') || keys.has('w') || keys.has('arrowup')) return 'left';
   if (keys.has('s') || keys.has('arrowdown')) return 'right';
+  // avancer + esquive : on passe sous le coup (rotation basse)
+  if (keys.has('d') || keys.has('arrowright')) return 'duck';
   return 'slip';
 }
 
@@ -103,38 +106,63 @@ for (const btn of document.querySelectorAll('[data-setting]')) {
 
 function refreshMatchup() {
   const { player, enemy } = selectedPair();
-  $('menu-p1').textContent = `${player.name} (vous)`;
-  $('menu-p2').innerHTML = `${enemy.name} <em class="lvl lvl-${enemy.level}">${rankLabel(enemy.id)}</em>`;
+  const C = CLASSES[player.cls];
+  $('menu-p1').innerHTML = `${player.name} (vous) <em class="lvl" style="background:${C.color}">${C.short} ${C.kg}</em>`;
+  $('menu-p2').innerHTML = `${enemy.name} <em class="lvl">${rankLabel(enemy)}</em>`;
+  $('menu-wallet').innerHTML = `<b>${euros(career.money)}</b> · ${career.wins} V – ${career.losses} D` +
+    (career.belts.length ? ` · ${career.belts.length} ceinture${career.belts.length > 1 ? 's' : ''} 🏆` : '');
 }
 $('btn-controls').onclick = () => $('controls').classList.remove('hidden');
 $('btn-controls-close').onclick = () => $('controls').classList.add('hidden');
+
+/** Écrans du menu : main menu, compétition, boutique, salle de sport. */
+function openScreen(id) {
+  for (const s of ['menu', 'select', 'shop', 'gym']) $(s).classList.toggle('hidden', s !== id);
+  const side = id === 'shop' || id === 'gym';
+  menuCam = side ? 'showcase' : 'menu';
+  if (game) {
+    // part de l'écran occupée par le panneau de gauche (le combattant s'affiche à droite)
+    const panel = side ? $(id).querySelector('.side-panel').getBoundingClientRect().right / innerWidth : 0;
+    game.setShowcase(side, panel);
+  }
+}
 $('btn-play').onclick = () => {
-  $('menu').classList.add('hidden');
-  $('select').classList.remove('hidden');
+  openScreen('select');
   menuSelect.open();
+};
+$('btn-shop').onclick = async () => {
+  await ensureMenuScene();
+  openScreen('shop');
+  shop.open();
+};
+$('btn-gym').onclick = async () => {
+  await ensureMenuScene();
+  openScreen('gym');
+  gym.open();
+};
+const backToMenu = () => {
+  openScreen('menu');
+  refreshMatchup();
 };
 const menuSelect = initSelect({
   onChange: () => {
     refreshMatchup();
     showMenuPair();
   },
-  onBack: () => {
-    $('select').classList.add('hidden');
-    $('menu').classList.remove('hidden');
-  },
+  onBack: backToMenu,
   onFight: () => startFight(),
 });
+const shop = initShop({ getGame: () => game, onBack: backToMenu });
+const gym = initGym({ getGame: () => game, onBack: backToMenu });
 $('btn-resume').onclick = () => togglePause(false);
 $('btn-pause-controls').onclick = () => $('controls').classList.remove('hidden');
 $('btn-quit').onclick = () => toMenu();
-$('btn-rematch').onclick = () => startFight();
+$('btn-rematch').onclick = () => startFight(lastEnemy);
 $('btn-menu').onclick = () => toMenu();
 $('btn-career').onclick = () => {
   toMenu();
-  $('menu').classList.add('hidden');
-  $('select').classList.remove('hidden');
+  openScreen('select');
   menuSelect.open();
-  showMenuPair();
 };
 
 // ------------------------------------------------------------------ son et musique
@@ -283,14 +311,19 @@ function toMenu() {
   audio.setMusicMode('menu');
   for (const id of ['pause', 'end', 'break', 'controls', 'sound']) $(id).classList.add('hidden');
   showHud(false);
-  $('menu').classList.remove('hidden');
+  openScreen('menu');
   menuMode = true;
+  refreshMatchup();
+  // scène du menu reconstruite avec le prochain adversaire
+  showMenuPair();
 }
 
 let menuMode = true;
+let menuCam = 'menu';
 let builtQuality = null;
+let lastEnemy = null;
 
-function createGame() {
+function createGame(pair = selectedPair()) {
   if (game) {
     // on reconstruit la scène pour appliquer qualité / difficulté
     game.dispose();
@@ -298,19 +331,28 @@ function createGame() {
   renderer.shadowMap.enabled = true;
   renderer.setPixelRatio(settings.quality === 'high' ? Math.min(devicePixelRatio, 1.5) : Math.min(devicePixelRatio, 1) * 0.85);
   game = new Game({
-    renderer, templates, settings: { ...settings }, profiles: selectedPair(), audio, hud,
+    renderer, templates, settings: { ...settings }, profiles: pair, audio, hud,
     onEnd: (report) => {
       audio.setMusicMode('menu');
       renderEndScreen(report);
-      // carrière : points gagnés, niveau suivant débloqué
+      // carrière : bourse gagnée, adversaire suivant débloqué, ceinture
       const el = $('end-career');
-      el.textContent = '';
+      el.innerHTML = '';
       if (!params.has('demo')) {
-        const won = report.result.winner === report.player;
-        const r = recordResult(report.enemy.profile, won);
-        el.textContent = (r.champion ? '🏆 NOUVEAU CHAMPION MFC ! ' : r.promoted ? `Classement : ${r.rankLabel} ! ` : '') +
-          `+${r.pts} point${r.pts > 1 ? 's' : ''} à dépenser dans « Carrière »` +
-          (r.unlockedNew ? ` — NOUVEL ADVERSAIRE DÉBLOQUÉ : ${r.unlockedNew.name} (${LEVEL_LABEL[r.unlockedNew.level]})` : '');
+        const winner = report.result.winner;
+        const won = winner ? winner === report.player : null;
+        const r = recordResult(report.enemy.profile, won, report.result.method);
+        const lines = [];
+        if (r.belt === 'boss') lines.push('<div class="belt">👑 TU AS BATTU L\'EMPEREUR ! TU ES LA LÉGENDE DU MFC</div>');
+        else if (r.belt) lines.push(`<div class="belt">🏆 CHAMPION DES ${CLASSES[r.belt].label.toUpperCase()} !</div>`);
+        lines.push(`<div>Bourse : <b>+${euros(r.money)}</b>${r.bonus ? ` (dont bonus K.O. ${euros(r.bonus)})` : ''}${r.rematch && won ? ' — revanche' : ''} · Total : <b>${euros(career.money)}</b></div>`);
+        if (r.unlockedNew) {
+          lines.push(`<div class="new">Nouvel adversaire débloqué : ${r.unlockedNew.name} (${rankLabel(r.unlockedNew)})</div>`);
+          settings.enemyId = r.unlockedNew.id;
+          saveSettings();
+        }
+        lines.push('<div class="hint">Dépense ton argent à la Salle de sport et à la Boutique.</div>');
+        el.innerHTML = lines.join('');
         refreshMatchup();
       }
     },
@@ -319,19 +361,24 @@ function createGame() {
 }
 
 let starting = false;
-async function startFight() {
+/** Lance un combat contre l'adversaire choisi (ou forceEnemy : revanche). */
+async function startFight(forceEnemy) {
   if (starting) return;
   starting = true;
   audio.init();
   goFullscreen();
-  const { player, enemy } = selectedPair();
-  for (const id of ['pause', 'end', 'break', 'controls', 'menu', 'select', 'sound']) $(id).classList.add('hidden');
+  const pair = selectedPair();
+  if (forceEnemy) pair.enemy = forceEnemy;
+  const { player, enemy } = pair;
+  lastEnemy = enemy;
+  for (const id of ['pause', 'end', 'break', 'controls', 'menu', 'select', 'shop', 'gym', 'sound']) $(id).classList.add('hidden');
+  menuCam = 'menu';
   try {
     await loadPair(player, enemy, true);
   } catch (e) {
     console.error(e);
   }
-  createGame();
+  createGame(pair);
   hud.setNames(game.player.name, game.enemy.name);
   hud.setMoves(game.player);
   touch?.setMoves(game.player);
@@ -344,18 +391,32 @@ async function startFight() {
 
 /** Scène de fond du menu : la paire sélectionnée, en garde. */
 let menuPairTimer = null;
+let menuBuild = null;
 function showMenuPair() {
   clearTimeout(menuPairTimer);
-  menuPairTimer = setTimeout(async () => {
-    if (!menuMode || starting) return;
-    const { player, enemy } = selectedPair();
-    await loadPair(player, enemy, false);
-    if (!menuMode || starting) return;
-    createGame();
-    game.startMatch();
-    game.phase = 'menu';
-    game.cam.mode = 'menu';
-  }, 150);
+  menuPairTimer = setTimeout(() => buildMenuScene(), 150);
+}
+
+async function buildMenuScene() {
+  if (!menuMode || starting) return;
+  const pair = selectedPair();
+  await loadPair(pair.player, pair.enemy, false);
+  if (!menuMode || starting) return;
+  createGame(pair);
+  game.startMatch();
+  game.phase = 'menu';
+  game.cam.mode = menuCam;
+  // déjà dans la boutique / la salle de sport : le joueur reste seul à l'écran
+  const side = ['shop', 'gym'].find((id) => !$(id).classList.contains('hidden'));
+  if (side) game.setShowcase(true, $(side).querySelector('.side-panel').getBoundingClientRect().right / innerWidth);
+}
+
+/** La boutique et la salle de sport ont besoin de la scène du menu (pas de celle d'un combat terminé). */
+async function ensureMenuScene() {
+  clearTimeout(menuPairTimer);
+  if (game && game.phase === 'menu') return;
+  menuBuild ||= buildMenuScene().finally(() => (menuBuild = null));
+  await menuBuild;
 }
 
 // ------------------------------------------------------------------ modèles 3D
@@ -369,7 +430,6 @@ function loadXbot() {
   xbot ||= loader.loadAsync(`${import.meta.env.BASE_URL}models/Xbot.glb`).then((g) => prepareTemplate(g.scene, 'Xbot'));
   return xbot;
 }
-const LEVEL_LABEL = Object.fromEntries(Object.entries(LEVELS).map(([k, v]) => [k, `Niv. ${v.rank} · ${v.label}`]));
 
 function loadModel(profile, onProgress) {
   const key = profile.model;
@@ -445,7 +505,7 @@ async function boot() {
     if (game) {
       if (menuMode) {
         game.paused = false;
-        game.cam.mode = 'menu';
+        game.cam.mode = menuCam;
         game.update(dt, { fwd: 0, side: 0, block: false });
       } else {
         game.update(dt, mergedInput());

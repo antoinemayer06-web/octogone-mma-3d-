@@ -297,3 +297,115 @@ body.replaying #hud, body.replaying #touch { opacity: 0; transition: opacity .2s
   .inj b { font-size: 7px; padding: 0 3px; }
   .sel-rank { font-size: 10px; }
 }
+
+/* ---------------------------------------------------------------- V7 : compétition, boutique, salle de sport */
+.menu-wallet { margin: -18px 0 16px; font-size: 15px; color: #ccc; letter-spacing: 0.5px; }
+.menu-wallet b { font-family: Anton, Impact, sans-serif; font-weight: normal; font-size: 22px; color: #ffd84a; letter-spacing: 1px; }
+.menu-buttons > button small { display: block; font-size: 10px; color: #999; letter-spacing: 1px; margin-top: 2px; text-transform: none; }
+.menu-small { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.menu-small button { font-size: 12px; padding: 8px 8px; }
+
+.sel-money { margin-top: 4px; font-family: Anton, Impact, sans-serif; font-size: 20px; color: #ffd84a; letter-spacing: 1px; }
+.sel-classes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.sel-class { position: relative; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 1px; border-bottom: 3px solid var(--cls); text-transform: none; }
+.sel-class b { color: #fff; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; }
+.sel-class small { color: #999; font-size: 11px; }
+.sel-class i { position: absolute; top: 2px; right: 4px; font-style: normal; font-size: 12px; }
+.sel-class.on { background: linear-gradient(#2a2a32, #1a1a20); border-color: #fff; border-bottom-color: var(--cls); box-shadow: 0 0 12px rgba(255,255,255,0.15); }
+.sel-class:hover { transform: none; }
+.sel-clsdesc { font-size: 11px; color: #aaa; }
+.sel-hint { font-size: 11px; color: #999; }
+.sel-hint b { color: #ffcf3a; font-weight: normal; }
+.sel-purse { font-size: 12px; color: #ddd; background: #1d1a0e; border: 1px solid #4a3d10; padding: 6px 8px; border-radius: 3px; }
+.sel-purse b { color: #ffd84a; font-size: 14px; }
+.sel-purse small { color: #a89a6a; }
+.sel-list { grid-template-columns: repeat(4, 1fr); }
+.sel-card i { text-align: center; line-height: 1.15; }
+.sel-card.boss { border-color: #6b5410; background: linear-gradient(#241d08, #121008); }
+.sel-card.boss span { color: #ffd84a; }
+.sel-card.boss.on { border-color: #ffd84a; box-shadow: 0 0 16px rgba(255,200,0,0.45); }
+
+.screen.side { flex-direction: row; align-items: stretch; justify-content: flex-start; background: linear-gradient(90deg, rgba(0,0,0,0.55), rgba(0,0,0,0) 55%); }
+.side-panel { width: min(470px, 46vw); background: rgba(12,12,16,0.93); border-right: 1px solid #333; border-top: 3px solid #d41f2a; display: flex; flex-direction: column; padding: 16px 18px; gap: 10px; min-height: 0; }
+.side-view { flex: 1; position: relative; cursor: grab; touch-action: none; }
+.side-view:active { cursor: grabbing; }
+.side-view span { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; font-size: 11px; color: rgba(255,255,255,0.45); letter-spacing: 1px; pointer-events: none; }
+.side-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.side-head h2 { margin: 0; font-family: Impact, sans-serif; font-weight: normal; letter-spacing: 2px; font-size: 30px; }
+.wallet { font-family: Anton, Impact, sans-serif; font-size: 24px; color: #ffd84a; letter-spacing: 1px; }
+.tabs { display: flex; gap: 6px; }
+.tabs button { flex: 1; padding: 8px 4px; font-size: 14px; }
+.tabs button:hover { transform: none; }
+.tabs button.on { border-color: #ffcf3a; color: #ffcf3a; background: linear-gradient(#2c2610, #17140a); }
+.shop-list, .gym-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; touch-action: pan-y; }
+.shop-item, .gym-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; background: #15151a; border: 1px solid #2a2a30; border-radius: 4px; }
+.shop-item { cursor: pointer; }
+.shop-item.on { border-color: #fff; background: #23232b; }
+.shop-item img { width: 54px; height: 54px; border-radius: 4px; background: #222; flex: none; }
+.si-name { flex: 1; font-size: 14px; color: #eee; }
+.si-name small { display: block; color: #999; font-size: 11px; margin-top: 2px; }
+.shop-item.worn .si-name small { color: #4caf50; }
+.si-act { padding: 7px 10px; font-size: 12px; min-width: 112px; text-transform: none; letter-spacing: 0.5px; line-height: 1.2; }
+.si-act:hover { transform: none; }
+.si-act.buy { background: linear-gradient(#5a4508, #3a2c05); border-color: #ffd84a; color: #ffe27a; }
+.si-act.buy b { color: #fff; }
+.si-act.poor { opacity: 0.55; }
+.si-act.poor b { color: #bbb; }
+.si-act.owned { border-color: #8fb0ff; color: #cfdcff; }
+.si-act.worn { border-color: #2f7a3a; color: #7ddc8a; }
+.si-act:disabled { cursor: default; }
+.side-foot { display: flex; align-items: center; gap: 10px; }
+.side-foot .tip { flex: 1; margin: 0; }
+.tip.ok { color: #7ddc8a; }
+.tip.bad { color: #ff7a7a; }
+.gi-txt { flex: 1; font-size: 14px; }
+.gi-txt span { color: #ffcf3a; font-size: 12px; margin-left: 4px; }
+.gi-txt small { display: block; color: #999; font-size: 11px; margin: 2px 0 4px; }
+.pips { display: flex; gap: 3px; }
+.pips i { width: 14px; height: 6px; background: #2a2a30; display: block; border-radius: 1px; }
+.pips i.on { background: linear-gradient(90deg, #e8a118, #ffd34d); }
+.gym-body { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #aaa; }
+.gym-body .sbar { height: 8px; }
+.gym-body .sbar i { transition: width .4s; background: linear-gradient(90deg, #b5651d, #ff8a3d); }
+
+.stam { position: relative; overflow: hidden; }
+.stam .cap { position: absolute; top: 0; bottom: 0; right: 0; width: 0; background: repeating-linear-gradient(45deg, #4a1010 0 3px, #220808 3px 6px); transition: width .4s; }
+.right .stam .cap { right: auto; left: 0; }
+#end-career { text-align: center; display: flex; flex-direction: column; gap: 3px; }
+#end-career b { color: #fff; }
+#end-career .belt { font-family: Impact, sans-serif; font-size: 26px; letter-spacing: 2px; color: #ffd84a; text-shadow: 0 0 16px rgba(255,200,0,0.6); }
+#end-career .new { color: #8fd0ff; }
+#end-career .hint { color: #999; font-size: 12px; }
+
+@media (max-width: 950px), (max-height: 520px) {
+  .menu-wallet { margin: -6px 0 6px; font-size: 11px; }
+  .menu-wallet b { font-size: 15px; }
+  .menu-buttons > button small { display: none; }
+  .menu-small { gap: 4px; margin-top: 2px; }
+  .menu-small button { font-size: 10px; padding: 5px 6px; }
+  .sel-money { font-size: 14px; margin-top: 1px; }
+  .sel-class { padding: 3px 2px; }
+  .sel-class b { font-size: 11px; }
+  .sel-class small { font-size: 9px; }
+  .sel-clsdesc, .sel-hint { display: none; }
+  .sel-purse { font-size: 9.5px; padding: 3px 5px; }
+  .sel-purse b { font-size: 11px; }
+  .side-panel { padding: 8px 10px; gap: 6px; width: min(400px, 50vw); }
+  .side-head h2 { font-size: 20px; }
+  .wallet { font-size: 16px; }
+  .tabs button { padding: 5px 2px; font-size: 11px; }
+  .shop-item, .gym-item { padding: 4px 6px; gap: 6px; }
+  .shop-item img { width: 38px; height: 38px; }
+  .si-name, .gi-txt { font-size: 11px; }
+  .si-name small, .gi-txt small { font-size: 9px; }
+  .si-act { min-width: 84px; padding: 5px 6px; font-size: 10px; }
+  .pips i { width: 9px; height: 4px; }
+  .side-foot button { padding: 6px 12px; }
+  .side-panel > .tip { display: none; }
+  #end-career .belt { font-size: 18px; }
+  #end-career { font-size: 11px; }
+}
+@media (max-height: 420px) {
+  .subtitle { display: none; }
+  .gi-txt small { display: none; }
+}

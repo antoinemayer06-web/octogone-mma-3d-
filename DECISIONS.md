@@ -201,3 +201,81 @@ Demande : « le gameplay est lent », « vire le truc qui montre les commandes �
 - **Équilibre** (combats IA contre IA, mêmes stats) : 15 combats → 2 décisions, les autres finis aux rounds 2-3 (plus d'action,
   combats plus courts). Carrière avec le Rookie sans amélioration : bat Diego et Malik, perd contre Kane, Leo et Sven (il faut
   progresser), comme en V5.
+
+## V7 — garde, endurance, catégories de poids, argent, boutique, salle de sport, boss, blessures
+Demande : garde plus réactive (même un très bon combattant ne pouvait pas se défendre sous une rafale), endurance cohérente
+(on ne doit pas enchaîner aussi vite fatigué), bras mal formés sur certains coups, personnages de meilleure qualité aux physiques
+différents, catégories de poids, déplacements plus réalistes, argent gagné en combattant, 3 menus (Compétition, Boutique,
+Salle de sport), tatouages / gants / shorts, entraînements payants, un boss ultra musclé presque imbattable, meilleures esquives,
+blessures plus réalistes (bras et jambes qui cassent, bleus), plus de dynamisme.
+
+### Combat
+- **Garde** : la demande de garde est prise en compte même pendant le retour d'un coup (la main revient directement en garde) ;
+  elle monte vite (réflexe) et redescend plus lentement ; plus lourde quand on est épuisé.
+- **Sous une rafale** : après un très court sursaut, on peut se couvrir même si l'on encaisse encore (un combattant n'est plus
+  « bloqué » dans l'animation de coup reçu) ; un combattant déjà sonné ne cumule pas indéfiniment. L'IA se couvre aussi
+  (probabilité selon le niveau, de 25 % à 95 %), puis contre à la fin de la rafale.
+- **Endurance** : la fatigue commence sous 70 % d'énergie et grandit en douceur. Fatigué : départ jusqu'à 30 % plus lent, retour
+  en garde jusqu'à 65 % plus lent, puissance jusqu'à -35 %, enchaînements plus tardifs ; sous 12 % d'énergie, chaque coup doit
+  revenir en garde avant le suivant. Mesuré (jab / direct martelés, énergie fixée) : 180 coups/min à 100 %, 150 à 50 %, 135 à 35 %,
+  105 à 20 %, 90 à 10 %.
+- **Réserve de fond** : chaque effort entame la réserve du combat ; l'énergie maximale baisse (partie grisée de la barre) et ne
+  revient qu'en partie entre les rounds. Se déplacer beaucoup fait aussi moins récupérer.
+- **IA et fatigue** : elle souffle plus longtemps entre deux attaques quand elle est fatiguée (× 2,5 au maximum), attaque et contre
+  moins souvent (jusqu'à -45 % / -50 %), les meilleures lèvent le pied plus tôt (sous 34 % d'énergie au lieu de 26 %), et un adversaire
+  essoufflé n'est « une proie » que si l'on a soi-même plus d'énergie que lui.
+- **Esquives** : choisies selon le coup (rotation du buste contre les coups droits, passage sous les crochets, retrait contre les
+  coups de pied) ; se baisser devant un uppercut ou un genou est puni (« EN PLEIN DEDANS »). Mouvement explosif puis tenu.
+  On peut sortir de la fin d'un coup par une esquive (pas pendant l'armé).
+- **Bras** : l'omoplate (clavicule) accompagne le bras (protraction sur un direct, élévation sur un crochet) ; le bras n'est jamais
+  tendu à 100 % (coude très légèrement fléchi) ; uppercut qui part du plexus, coude collé, avec la poussée des jambes.
+
+### Catégories de poids
+- Choix le plus simple : 3 catégories (légers 70 kg, moyens 84 kg, lourds 110 kg), chacune avec 3 adversaires.
+- Une catégorie change : la taille de tout le corps (0,965 / 1 / 1,045 : allonge comprise), la masse (0,85 / 1 / 1,3 : recul sous
+  les coups, élan), la vitesse de déplacement (1,06 / 1 / 0,93) et les statistiques (légers : +vitesse, +cardio, -puissance ;
+  lourds : +puissance, +menton, -vitesse, -cardio). L'inertie dépend de la masse (un lourd démarre et s'arrête moins vite).
+- Le joueur choisit sa catégorie librement (gratuit) ; un modèle de corps par catégorie (`player_leger/moyen/lourd`).
+- Les 3 anciens adversaires « rookie » ont été retirés (modèles et portraits supprimés).
+
+### Argent et carrière
+- Bourses : Espoir 1 000 €, Prétendant 2 500 €, Champion 6 000 €, boss 15 000 € ; +25 % pour une victoire avant la limite
+  (K.O. / TKO / arrêt) ; défaite : 30 % de la bourse ; revanche contre un adversaire déjà battu : 50 % ; match nul : la bourse de
+  défaite, sans compter de défaite.
+- Niveau de l'IA selon le rang : Espoir = facile, Prétendant = confirmé, Champion = légende, boss = « boss » (réflexes, parades
+  et contres au-dessus du niveau légende).
+- Ancienne carrière (points) convertie : 1 point non dépensé = 400 €, adversaires battus conservés, ceintures déduites.
+- Le boss (Dante Kross « L'Empereur », hors catégorie) est débloqué par la première ceinture. Ses statistiques dépassent celles
+  d'un joueur entraîné au maximum (puissance 1,42, vitesse 1,3, défense 1,36, menton 1,42, cardio 1,36) et son IA est au-dessus
+  du niveau légende. Test : 4 combats contre un joueur au maximum (lourd, moyen, léger) piloté par l'IA légende → 4 victoires du
+  boss (3 décisions unanimes, 1 arrêt médical). Presque imbattable, mais pas impossible pour un joueur adroit.
+- Gants clairs (blanc, jaune, néon) : couleur un peu atténuée, sinon ils « brillaient » comme des lampes à cause du bloom.
+
+### Salle de sport
+- 5 entraînements (puissance, vitesse, défense, menton, cardio), 10 niveaux chacun, +0,04 par niveau (base 0,88).
+  Prix : 250 € + 150 € par niveau déjà atteint (un niveau 10 complet coûte 9 250 € par statistique).
+- Le corps du joueur se muscle avec les entraînements : forme « musclé » (morph glTF) ajoutée au modèle du joueur, intensité selon
+  les niveaux (la puissance compte le plus). Après une séance, le combattant fait un coup en rapport avec ce qu'il a travaillé.
+
+### Boutique
+- Gants (0 à 1 500 €), shorts (0 à 2 000 €), tatouages (400 à 2 000 €). Essai gratuit sur le combattant avant l'achat, caméra qui
+  se place sur la zone, achats gardés ; deux tatouages au même endroit ne peuvent pas être portés ensemble (le nouveau remplace l'ancien).
+- Tatouages et motifs de short dessinés par le jeu (canvas) puis projetés sur le corps (cylindre autour du bras, plan sur le dos /
+  la poitrine) dans la texture de peau : ils suivent les muscles et les déformations.
+- **Gants moulés** : au lieu d'une forme posée sur la main, le gant est une « coque » découpée dans la peau de la main du modèle
+  (main, premières phalanges, pouce, poignet) et gonflée le long des normales (plus épaisse sur le dessus des doigts) ; elle utilise
+  les mêmes os que la peau, donc suit le poing. Scratch net au poignet, liseré et logo MFC dessinés dans la texture.
+
+### Blessures
+- Un bras abîmé (coups de pied bloqués) frappe moins fort (jusqu'à -28 %) et laisse passer plus de coups dans la garde (jusqu'à +80 %) ;
+  affiché « BRAS » puis « BRAS CASSÉ ». Un tibia abîmé (low kicks checkés) fait moins mal ; avertissement « TIBIA TOUCHÉ ».
+- Bras cassé : le combattant reste debout et tient son avant-bras de l'autre main (il ne tombe plus). Jambe cassée : la jambe lâche
+  et il s'effondre. La zone cassée devient un gros bleu.
+
+### Personnages
+- Physiques différents par catégorie (légers secs, lourds massifs) et un boss très musclé et tatoué (short or impérial).
+- Cheveux : coupes dégradées (côtés plus ras que le dessus) au lieu d'un « casque » uniforme ; ligne de cheveux adoucie.
+- Les cibles MakeHuman manquantes sont téléchargées automatiquement depuis le dépôt mpfb2 (CC0).
+
+### Tests
+- Nouveaux paramètres d'URL : `?enemy=<id>` (adversaire imposé) et `?cls=leger|moyen|lourd` (catégorie du joueur imposée).

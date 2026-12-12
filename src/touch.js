@@ -169,8 +169,9 @@ export function initTouch({ onAttack, onRelease, onDodge, onPause }) {
     dodge.classList.add('down');
     let dir = 'slip';
     if (state.fwd < -0.3) dir = 'back';
-    else if (state.side > 0.05) dir = 'left';
-    else if (state.side < -0.05) dir = 'right';
+    else if (state.side > 0.3) dir = 'left';
+    else if (state.side < -0.3) dir = 'right';
+    else if (state.fwd > 0.3) dir = 'duck';
     onDodge(dir);
   });
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) dodge.addEventListener(ev, () => dodge.classList.remove('down'));

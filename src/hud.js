@@ -70,6 +70,13 @@ export class HUD {
       this.setBar(`${id}-stam`, f.stamina);
       this.setBar(`${id}-spec`, f.special);
       this.bars[`${id}-spec`].parentNode.classList.toggle('full', f.special >= 100);
+      // fatigue de fond : la partie hachurée de la jauge d'énergie ne se recharge plus
+      const cap = (this.caps ||= {})[id] || (this.caps[id] = $(`${id}-stamcap`));
+      const w = `${Math.max(0, Math.min(100, 100 - (f.maxStamina ?? 100))).toFixed(1)}%`;
+      if (cap && cap._w !== w) {
+        cap.style.width = w;
+        cap._w = w;
+      }
     }
     const c = Math.max(0, Math.ceil(game.clock ?? 0));
     this.clock.textContent = `${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`;
@@ -87,6 +94,18 @@ export class HUD {
         if (s.nose > 0.4) tags.push(['NEZ', lv(s.nose)]);
         if (s.body > 0.4) tags.push(['CÔTES', lv(s.body)]);
         if (s.legs > 0.4) tags.push(['JAMBE', lv(s.legs)]);
+        // bras (à force de bloquer des coups de pied) et tibias (coups de pied bloqués)
+        const limb = (v) => (v < 15 ? 3 : v < 30 ? 2 : 1);
+        if (f.broken?.endsWith('Arm')) tags.push(['BRAS CASSÉ', 3]);
+        else {
+          const arm = Math.min(f.limbs.LeftArm, f.limbs.RightArm);
+          if (arm < 50) tags.push(['BRAS', limb(arm)]);
+        }
+        if (f.broken?.endsWith('Leg')) tags.push(['JAMBE CASSÉE', 3]);
+        else {
+          const shin = Math.min(f.limbs.LeftLeg, f.limbs.RightLeg);
+          if (shin < 50) tags.push(['TIBIA', limb(shin)]);
+        }
         if (f.state === 'stunned' || f.daze > 45) tags.push(['SONNÉ', 3]);
         const html = tags.map(([t, l]) => `<b class="l${l}">${t}</b>`).join('');
         const el = (this.inj ||= {})[id] || (this.inj[id] = $(`${id}-inj`));

@@ -53,8 +53,10 @@ function frameQuat(restDir, restBend, rootQ, dir, bend, out) {
 export function solveTwoBone(chain, target, poleDir, rootQ) {
   const { upper, lower } = chain;
   upper.getWorldPosition(_A);
-  const l1 = chain.l1;
-  const l2 = chain.l2;
+  // longueurs en mètres « monde » (le combattant peut être mis à l'échelle : catégories de poids)
+  const sc = chain.scale || 1;
+  const l1 = chain.l1 * sc;
+  const l2 = chain.l2 * sc;
   _dir.subVectors(target, _A);
   let d = _dir.length();
   if (d < 1e-5) {
@@ -62,7 +64,7 @@ export function solveTwoBone(chain, target, poleDir, rootQ) {
     d = 1e-5;
   }
   _dir.divideScalar(d);
-  d = THREE.MathUtils.clamp(d, Math.abs(l1 - l2) + 0.02, (l1 + l2) * 0.9995);
+  d = THREE.MathUtils.clamp(d, Math.abs(l1 - l2) + 0.02 * sc, (l1 + l2) * (chain.maxExt || 0.9995));
   // direction du pôle orthogonale à l'axe
   _n.copy(poleDir).addScaledVector(_dir, -poleDir.dot(_dir));
   const pl = _n.length() / Math.max(1e-6, poleDir.length()); // sinus de l'angle pôle / membre

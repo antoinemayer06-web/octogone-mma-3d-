@@ -8,7 +8,8 @@ import { AIController } from './ai.js';
 import { createComposer } from './post.js';
 import { Replay } from './replay.js';
 import { MOVES } from './moves.js';
-import { ROSTER_BY_ID, LEVELS } from './roster.js';
+import { ROSTER_BY_ID, CLASSES, tierOf } from './roster.js';
+import { GLOVE_BY_ID } from './look.js';
 import { ROUND_TIME, ROUNDS, BREAK_TIME, CAGE_APOTHEM, params } from './settings.js';
 
 const clamp = THREE.MathUtils.clamp;
@@ -33,9 +34,22 @@ function fighterOpts(profile, corner) {
     profile,
     name: `${first.toUpperCase()} « ${profile.nick.toUpperCase()} » ${rest.join(' ').toUpperCase()}`.trim(),
     short: rest.join(' ').toUpperCase(),
-    skin: 0xc68e6a, shorts: corner === 'red' ? 0xb3141c : 0x1747b8, gloves: 0x141414,
+    skin: 0xc68e6a, shorts: corner === 'red' ? 0xb3141c : 0x1747b8,
+    gloves: profile.gloves || 0x141414,
+    // catégorie de poids : taille, masse, mobilité
+    scale: (CLASSES[profile.cls]?.scale || 1) * (profile.size || 1),
+    mass: (CLASSES[profile.cls]?.mass || 1) * (profile.massK || 1),
+    moveK: CLASSES[profile.cls]?.moveK || 1,
+    // apparence : gants / short / tatouages achetés (joueur) ou propres à l'adversaire
+    gloveItem: profile.look ? GLOVE_BY_ID[profile.look.gloves] || GLOVE_BY_ID.noir : null,
+    shortsId: profile.look ? profile.look.shorts : profile.shorts || null,
+    tattoos: profile.look ? profile.look.tattoos : profile.tattoos || [],
+    muscle: profile.muscle,
   };
 }
+
+// coups qui montent : se baisser dedans aggrave l'impact
+const DUCK_PUNISH = new Set(['uppercut', 'knee', 'flyingknee']);
 
 export class Game {
   constructor({ renderer, templates, settings, profiles, audio, hud, onEnd }) {
@@ -70,10 +84,10 @@ export class Game {
       f.ragdoll = new Ragdoll(this.physics, f);
     }
     // niveau de l'IA = niveau de l'adversaire choisi
-    this.aiLevel = params.get('ai') || LEVELS[pE.level].ai;
+    this.aiLevel = params.get('ai') || tierOf(pE).ai;
     this.ai = new AIController(this.enemy, this.player, this.aiLevel);
     this.demo = params.has('demo');
-    if (this.demo) this.playerAI = new AIController(this.player, this.enemy, params.get('demo') || LEVELS[pP.level].ai);
+    if (this.demo) this.playerAI = new AIController(this.player, this.enemy, params.get('demo') || 'normal');
 
     const post = createComposer(renderer, scene, this.camera, settings.quality);
     this.composer = post.composer;
@@ -83,6 +97,8 @@ export class Game {
     this.cam = {
       pos: new THREE.Vector3(0, 3, 7), look: new THREE.Vector3(0, 1, 0), shake: 0, mode: 'tv', koTime: 0, ang: 0, fov: 40,
     };
+    // boutique / salle de sport : le joueur seul, vu sous l'angle de l'article essayé
+    this.showcase = { on: false, yaw: null, cur: 0.5, dist: 3.1, y: 1.0, tDist: 3.1, tY: 1.0, panel: 0.45 };
     // replays (désactivés pour les tests automatiques ?noreplay / ?norender)
     this.replay = params.has('noreplay') || params.has('norender') ? null : new Replay(this);
     this.timeScale = 1;
@@ -366,8 +382,8 @@ export class Game {
         if (this.phaseTime > 0.9 && this.result) {
           this.result.winner.victory = true;
         }
-        if (this.phaseTime > 0.6 && this.result.loser.state === 'stunned') {
-          // le perdant d'un TKO s'effondre
+        if (this.phaseTime > 0.6 && this.result.loser.state === 'stunned' && !/Arm$/.test(this.result.loser.broken || '')) {
+          // le perdant d'un TKO s'effondre (bras cassé : il reste debout en se tenant le bras)
           const L = this.result.loser;
           L.beginCollapse({ kind: 'ko', impulse: _v.set(0, -1, 0), part: 'chest', dir: 'front', side: Math.random() < 0.5 ? -1 : 1, damping: 0.6 });
         }
@@ -409,6 +425,9 @@ export class Game {
     this.phaseTime = 0;
     // récupération partielle
     for (const f of [this.player, this.enemy]) {
+      // la minute de repos efface une partie de la fatigue de fond (pas toute : le 3e round pèse)
+      f.deepFatigue *= 0.6;
+      f.maxStamina = Math.min(100, f.maxStamina + 8);
       f.stamina = Math.min(f.maxStamina, f.stamina + 60);
       f.hp.head = Math.min(100, f.hp.head + 18);
       f.hp.body = Math.min(100, f.hp.body + 15);
@@ -606,8 +625,9 @@ export class Game {
    * Qualité d'un coup selon la distance au moment de l'impact :
    * trop près = coup étouffé, trop loin = coup qui effleure, bonne distance = pleine puissance.
    */
-  strikeQuality(m, dist) {
-    const err = dist - (m.ideal ?? 0.85);
+  strikeQuality(m, dist, reach = 1) {
+    // la bonne distance dépend de l'allonge (catégories de poids : un lourd frappe de plus loin)
+    const err = (dist - (m.ideal ?? 0.85) * reach) / reach;
     if (err < -0.15) return clamp(1 - (-err - 0.15) * 1.5, 0.55, 1);
     if (err > 0.12) return clamp(1 - (err - 0.12) * 2.0, 0.5, 1);
     return 1.12 - Math.abs(err) * 0.4;
@@ -620,8 +640,9 @@ export class Game {
     const flash = (f, txt, kind) => this.hud.flashText(f, txt, kind);
     const seen = att.isPlayer || def.isPlayer;
 
-    // --- esquive : un pas de côté évite tout sauf le low kick ; reculer évite tout
-    if (def.invuln && (def.dodge?.dir === 'back' || a.id !== 'lowkick')) {
+    // --- esquive : chaque esquive évite certains coups (rotation du buste : coups à la tête ;
+    // passer dessous : tout sauf ce qui monte ; reculer / pas de côté : tout sauf le low kick)
+    if (def.invuln && def.dodgeAvoids(a)) {
       def.stats.dodges++;
       def.counterUntil = this.time + 0.75; // fenêtre de contre
       this.audio.whoosh(1);
@@ -634,8 +655,11 @@ export class Game {
     const charged = chargeK > 0.5;
     // distance au moment de l'impact
     const dist = Math.hypot(def.root.position.x - att.root.position.x, def.root.position.z - att.root.position.z);
-    const quality = this.strikeQuality(m, dist) * (a.accK ?? 1);
+    const quality = this.strikeQuality(m, dist, att.reachK) * (a.accK ?? 1);
     let dmg = m.damage * att.attackPower() * quality * (a.repK ?? 1) * (0.9 + Math.random() * 0.2);
+    // frapper avec un bras ou un tibia abîmé : le coup perd de sa puissance
+    const used = m.limb === 'RL' ? 'RightLeg' : m.limb === 'L' ? 'LeftArm' : 'RightArm';
+    dmg *= 0.72 + 0.28 * clamp(att.limbs[used] / 55, 0, 1);
     // armer un coup chargé expose : on encaisse beaucoup plus fort pendant la charge
     const defCharging = def.state === 'attack' && def.attack && def.attack.charge > 0 && def.attack.t < def.attack.s;
     if (defCharging) dmg *= 1.4;
@@ -644,6 +668,12 @@ export class Game {
     const counter = a.counter || intercept;
     if (counter) dmg *= 1.3;
     if (def.state === 'stunned') dmg *= 1.15;
+    // se baisser dans un uppercut ou un genou : on prend le coup de plein fouet
+    const ducked = def.state === 'dodge' && def.dodge?.dir === 'duck' && DUCK_PUNISH.has(a.id);
+    if (ducked) {
+      dmg *= 1.3;
+      if (seen) flash(def, 'EN PLEIN DEDANS', 'small');
+    }
     // côté d'où arrive le coup (gauche du défenseur = +1) : un œil gonflé voit mal ce côté
     const local = def.root.worldToLocal(_v.copy(point));
     const fromSide = local.x >= 0 ? 1 : -1;
@@ -682,6 +712,8 @@ export class Game {
         if (m.special) through *= 1.7;
         if (charged) through *= 1.3 + 0.3 * chargeK;
         through *= 1 + blind * 0.8;
+        // bras abîmé (coups de pied encaissés) : la garde de ce côté amortit moins bien
+        if (zone !== 'legs') through *= 1 + 0.8 * (1 - clamp(def.limbs[fromSide > 0 ? 'LeftArm' : 'RightArm'] / 60, 0, 1));
         dmg *= Math.min(0.9, through / def.attr.defense);
       }
     }
@@ -707,6 +739,10 @@ export class Game {
       if (att.limbs[shin] <= 0) {
         this.limbBreak(def, att, shin);
         return;
+      }
+      if (att.limbs[shin] < 35 && !att.shinWarned) {
+        att.shinWarned = true;
+        flash(att, 'TIBIA TOUCHÉ', 'small');
       }
     } else if (blocked && m.kind === 'kick') {
       // un coup de pied bloqué avec le bras : le bras encaisse, il peut finir par casser
@@ -750,7 +786,8 @@ export class Game {
 
     // --- réactions
     def.applyHitReaction(zone, a.id, power, blocked, fromSide);
-    def.knockVel.addScaledVector(_dir, (0.25 + dmg * 0.045) * (blocked ? 0.6 : 1));
+    // recul : un lourd bouge moins qu'un léger sous le même coup
+    def.knockVel.addScaledVector(_dir, ((0.25 + dmg * 0.045) * (blocked ? 0.6 : 1) * Math.sqrt(att.massK)) / def.massK);
     if (!blocked) {
       const interrupt = m.interrupts === 'all' || (def.state === 'attack' && def.attack && def.attack.t < def.attack.s);
       // une attaque spéciale lancée ne s'arrête pas sur un petit coup (élan)
@@ -912,6 +949,16 @@ export class Game {
     loser.breakLimb(limb);
     loser.attack = null;
     const arm = limb.endsWith('Arm');
+    // la fracture gonfle et bleuit aussitôt
+    loser.damageMap.bruise(arm ? (limb === 'LeftArm' ? 'armL' : 'armR') : limb === 'LeftLeg' ? 'shinL' : 'shinR', 1);
+    if (!arm && !loser.ragdoll.active && loser.state !== 'collapse') {
+      // jambe cassée : elle se dérobe sous le poids du corps, le combattant s'effondre
+      _dir.subVectors(loser.root.position, winner.root.position).setY(0).normalize();
+      loser.beginCollapse({
+        kind: 'ko', impulse: _v.copy(_dir).multiplyScalar(0.5).setY(0.15), part: limb === 'LeftLeg' ? 'shinL' : 'shinR',
+        dir: 'side', side: limb === 'LeftLeg' ? 1 : -1, damping: 0.6,
+      });
+    }
     this.audio.crack?.();
     this.audio.impact(1.2, 'body');
     this.audio.roar(1.2);
@@ -940,8 +987,8 @@ export class Game {
         const dx = b.root.position.x - a.root.position.x;
         const dz = b.root.position.z - a.root.position.z;
         const d = Math.hypot(dx, dz);
-        // 0,6 m : distance de clinch (coudes, genoux)
-        const min = 0.6;
+        // 0,6 m : distance de clinch (coudes, genoux), un peu plus entre deux gros gabarits
+        const min = 0.3 * (a.sizeK + b.sizeK);
         if (d < min && d > 1e-4) {
           const push = (min - d) / 2;
           a.root.position.x -= (dx / d) * push;
@@ -966,6 +1013,39 @@ export class Game {
         }
       }
     }
+  }
+
+  // ------------------------------------------------------------------ vitrine (boutique, salle de sport)
+  /** Affiche le joueur seul au centre de la cage (on) ou remet la scène du menu (off). */
+  setShowcase(on, panel = 0.45) {
+    const sc = this.showcase;
+    sc.panel = panel;
+    if (sc.on === on) return;
+    sc.on = on;
+    this.enemy.root.visible = !on;
+    if (on) {
+      this.player.placeAt(0, 0, Math.PI / 2);
+      this.enemy.placeAt(3.2, 0, -Math.PI / 2);
+      sc.yaw = null;
+      sc.cur = 0.5;
+    } else {
+      this.player.placeAt(-1.6, 0, Math.PI / 2);
+      this.enemy.placeAt(1.6, 0, -Math.PI / 2);
+    }
+  }
+
+  /** Vue sur une partie du corps : { yaw (null = rotation lente), dist, y }. */
+  focusShowcase(v) {
+    const sc = this.showcase;
+    sc.yaw = v.yaw;
+    sc.tDist = v.dist;
+    sc.tY = v.y;
+  }
+
+  rotateShowcase(d) {
+    const sc = this.showcase;
+    sc.yaw = (sc.yaw ?? sc.cur) + d;
+    sc.cur += d;
   }
 
   // ------------------------------------------------------------------ caméra
@@ -1013,6 +1093,28 @@ export class Game {
       this.keepInside(targetPos, tgt);
       targetLook = tgt;
       k = 4;
+    } else if (c.mode === 'showcase') {
+      const sc = this.showcase;
+      if (sc.yaw == null) sc.cur += dt * 0.25;
+      else {
+        // chemin le plus court vers l'angle voulu
+        let d = sc.yaw - sc.cur;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        sc.cur += d * (1 - Math.exp(-4 * dt));
+      }
+      sc.dist += (sc.tDist - sc.dist) * (1 - Math.exp(-3 * dt));
+      sc.y += (sc.tY - sc.y) * (1 - Math.exp(-3 * dt));
+      const s = P.sizeK || 1;
+      const fw = P.forward;
+      const a = Math.atan2(fw.x, fw.z) + sc.cur;
+      const dir = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+      const subject = new THREE.Vector3(pp.x, sc.y * s, pp.z);
+      targetPos = subject.clone().addScaledVector(dir, sc.dist).add(new THREE.Vector3(0, 0.12, 0));
+      // le combattant au milieu de la partie libre de l'écran (le panneau est à gauche)
+      const right = new THREE.Vector3(dir.z, 0, -dir.x);
+      const half = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect;
+      targetLook = subject.clone().addScaledVector(right, -sc.panel * sc.dist * half);
+      k = 5;
     } else if (c.mode === 'menu') {
       const ang = this.time * 0.08;
       targetPos = new THREE.Vector3(Math.sin(ang) * 6.2, 2.3, Math.cos(ang) * 6.2);

@@ -1,5 +1,5 @@
 """Lecture des données MakeHuman (CC0) : maillage de base, cibles (morphs), squelette Mixamo, poids."""
-import gzip, json, os
+import gzip, io, json, os
 import numpy as np
 
 DATA = os.environ.get('MH_DATA', os.path.join(os.path.dirname(__file__), 'mh'))
@@ -28,6 +28,28 @@ def load_obj():
 
 
 _tcache = {}
+# cibles MakeHuman (CC0) : seules celles utilisées sont gardées dans le dépôt ; une cible absente
+# est téléchargée depuis le dépôt officiel mpfb2 puis conservée dans tools/humans/mh/targets
+MPFB_URL = 'https://raw.githubusercontent.com/makehumancommunity/mpfb2/master/src/mpfb/data/targets/'
+
+
+def _fetch(name, path):
+    import urllib.request
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    url = MPFB_URL + name + '.target.gz'
+    print(f'   (téléchargement de la cible {name})')
+    with urllib.request.urlopen(url, timeout=60) as r:
+        data = r.read()
+    # contrôle : un fichier gzip de lignes « indice dx dy dz »
+    with gzip.open(io.BytesIO(data), 'rt') as f:
+        for line in f:
+            line = line.strip()
+            if line and line[0] != '#':
+                p = line.split()
+                int(p[0]); float(p[1]); float(p[2]); float(p[3])
+                break
+    with open(path, 'wb') as f:
+        f.write(data)
 
 
 def target(name):
@@ -36,8 +58,7 @@ def target(name):
         idx, d = [], []
         path = os.path.join(DATA, 'targets', name + '.target.gz')
         if not os.path.exists(path):
-            raise FileNotFoundError(f"cible MakeHuman absente : {name} (seules les cibles utilisées sont copiées ; "
-                                    "les autres sont dans github.com/makehumancommunity/mpfb2, src/mpfb/data/targets)")
+            _fetch(name, path)
         with gzip.open(path, 'rt') as f:
             for line in f:
                 line = line.strip()

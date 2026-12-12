@@ -1,7 +1,7 @@
 # Mayer Fighting Club (MFC) — Combat MMA 3D dans le navigateur
 
 Jeu de MMA en 3D (combat debout) : vous contre l'ordinateur, dans un octogone, 3 rounds de 2 minutes.
-Le but : **monter au classement MFC**, du N°4 jusqu'à la ceinture de champion.
+Le but : **gagner de l'argent et des ceintures** dans les 3 catégories de poids, puis battre **l'Empereur**, le boss du MFC.
 Victoire par KO, TKO (arrêt de l'arbitre, du médecin, membre cassé) ou décision des juges.
 
 ## Jouer
@@ -11,21 +11,45 @@ Victoire par KO, TKO (arrêt de l'arbitre, du médecin, membre cassé) ou décis
 Fonctionne sur ordinateur (clavier) **et sur téléphone/tablette** (commandes tactiles, en mode paysage).
 C'est une **PWA** : sur téléphone, « Ajouter à l'écran d'accueil » installe le jeu comme une application, jouable hors connexion.
 
-## Carrière : votre combattant et 5 niveaux
-Vous incarnez **un combattant débutant** (« le Rookie », nom modifiable). Il affronte 5 adversaires, un par niveau :
+## Le menu : Compétition, Boutique, Salle de sport
+Vous incarnez **un combattant débutant** (nom modifiable). Chaque combat rapporte de l'argent, qui sert à la boutique et à la salle de sport.
+Le haut du menu affiche votre argent, votre palmarès (victoires – défaites) et vos ceintures.
 
-| Niveau | Classement MFC | Adversaire | Style | Attaque spéciale |
-|---|---|---|---|---|
-| 1 · Débutant | N°4 | Diego « El Toro » Varela | Bagarreur | Haymaker |
-| 2 · Intermédiaire | N°3 | Malik « Iron Hands » Okoro | Boxeur | Rafale (4 coups) |
-| 3 · Confirmé | N°2 | Kane « Hurricane » Rivers | Muay-thaï (coudes, genoux) | Genou volant |
-| 4 · Pro | N°1 | Leo « Il Martello » Marchetti | Striker complet | Superman punch |
-| 5 · Légende | Champion | Sven « Le Viking » Lund | Kickboxeur | Coup de pied retourné |
+### Compétition (les combats)
+- **3 catégories de poids** (changement gratuit, à tout moment) :
 
-- Battre un adversaire débloque le niveau suivant et vous fait monter au classement (battre Sven = champion MFC).
-- Chaque combat rapporte des points (victoire : 2 + niveau ; défaite : 1). Un point = une amélioration
-  (puissance, vitesse, défense, menton ou cardio). Le corps du Rookie se muscle avec les améliorations (3 stades).
-- La carrière est enregistrée dans le navigateur.
+| Catégorie | Poids | Gabarit | Particularités |
+|---|---|---|---|
+| Poids légers | 70 kg | plus petit, plus léger | rapides et endurants, coups moins lourds, reculent plus sous les coups |
+| Poids moyens | 84 kg | moyen | équilibre vitesse / puissance |
+| Poids lourds | 110 kg | plus grand, plus épais | coups très lourds, bon menton, mais plus lents et le souffle part vite |
+
+- Dans chaque catégorie, **3 adversaires** à battre dans l'ordre (battre l'un débloque le suivant) ; battre le champion = **ceinture**.
+
+| Catégorie | Espoir (rang 1) | Prétendant (rang 2) | Champion (rang 3) |
+|---|---|---|---|
+| Légers | Hiro « Le Sabre » Tanaka (karaté) | Malik « Iron Hands » Okoro (boxe) | Kane « Hurricane » Rivers (muay-thaï) |
+| Moyens | Yanis « Le Lynx » Belkacem (boxe française) | Bruno « Le Jaguar » Costa (muay-thaï) | Leo « Il Martello » Marchetti (striker complet) |
+| Lourds | Diego « El Toro » Varela (bagarreur) | Ivan « L'Ours » Petrov (sambo / boxe) | Sven « Le Viking » Lund (kickboxeur) |
+
+- **Le boss : Dante Kross « L'Empereur »**, hors catégorie, débloqué dès la première ceinture. Ultra musclé, tatoué, short or impérial :
+  réflexes de champion, garde hermétique, contres immédiats, frappe de poids lourd à la vitesse d'un léger. Presque imbattable,
+  même avec un combattant entraîné au maximum.
+- **Bourses** : victoire 1 000 € (Espoir), 2 500 € (Prétendant), 6 000 € (Champion), 15 000 € (Empereur) ; **+25 % si K.O.** ;
+  défaite ou match nul : 30 % ; revanche contre un adversaire déjà battu : 50 %. La bourse est affichée avant le combat.
+
+### Boutique (accessoires et tatouages)
+- **Gants** (noirs, rouges, bleus, blancs, néon, camouflage, tricolores, or), **shorts** (couleurs, camouflage, drapeau, flammes,
+  léopard, or impérial) et **tatouages** (poitrine, avant-bras, biceps, côtes, épaule, dos, manche maorie).
+- Toucher un article l'essaie tout de suite sur votre combattant (la caméra se place sur le bon endroit du corps ; faire glisser pour
+  le tourner). Acheter, puis porter / retirer à volonté. Les achats sont gardés.
+
+### Salle de sport (s'améliorer)
+- 5 entraînements, 10 niveaux chacun : **Musculation** (puissance), **Vitesse et explosivité**, **Sparring défensif** (garde),
+  **Renforcement du cou** (menton), **Course et corde à sauter** (cardio). Prix : 250 € + 150 € par niveau déjà atteint.
+- Le corps du combattant **se muscle** au fil des entraînements, et il montre ce qu'il a travaillé.
+
+La carrière est enregistrée dans le navigateur.
 
 ## Contrôles (clavier)
 | Touche | Action |
@@ -85,6 +109,27 @@ Un **coup dans le vide** fatigue et laisse plus longtemps à découvert.
   coup de pied (il redescend maintenant), genou arrière qui tremblait à chaque pas, retombée des sauts, tête qui « faisait ressort »,
   visage en gelée à l'impact, crochet qui tournait le buste dans le mauvais sens.
 
+## Réalisme et dynamisme (V7)
+- **Garde réactive** : les mains montent tout de suite quand on demande la garde, même à la fin d'un coup ; sous une rafale, après un
+  très court sursaut, on peut se couvrir (bras serrés, menton rentré) au lieu de tout encaisser. L'ordinateur se couvre aussi.
+- **Endurance cohérente** : plus l'énergie baisse, plus les coups partent et reviennent lentement, plus ils sont faibles, et plus il faut
+  attendre entre deux coups (à bout de souffle, chaque coup doit revenir en garde). Mesuré en martelant jab / direct : 180 coups / min
+  frais, 135 à 35 % d'énergie, 90 à 10 %. Chaque effort entame aussi une **réserve de fond** : l'énergie maximale baisse au fil du
+  combat (partie grisée de la barre). La fatigue se voit (mains basses, buste penché, souffle court, sueur) et l'ordinateur se ménage
+  quand il est fatigué.
+- **Esquives** : rotation du buste (le coup passe à côté de la tête), passage sous un crochet (mais on se jette dans un uppercut ou un
+  genou), retrait du buste, pas de côté ; explosives, puis on peut contrer.
+- **Bras mieux formés** : l'omoplate accompagne le bras (épaule qui avance sur un direct, qui monte sur un crochet), coude jamais
+  verrouillé, uppercut qui part du plexus avec les jambes.
+- **Catégories de poids** : taille, allonge, masse (recul sous les coups), vitesse de déplacement et inertie différentes
+  (un lourd démarre et s'arrête moins vite).
+- **Blessures** : un bras abîmé à force de bloquer des coups de pied frappe moins fort et protège moins bien (« BRAS » sur l'écran),
+  puis casse ; un tibia abîmé à force de low kicks checkés fait moins mal (« TIBIA TOUCHÉ »), puis casse. **Bras cassé** : le combattant
+  reste debout et tient son bras de l'autre main, l'arbitre arrête le combat. **Jambe cassée** : elle lâche et il s'effondre.
+  Les zones touchées marquent (bleus).
+- **Personnages** : 13 corps différents (légers secs, lourds massifs, boss très musclé), coupes de cheveux dégradées, tatouages,
+  gants moulés sur la main (ils suivent les doigts, avec scratch et logo MFC).
+
 ## Son et musique
 Menu **Son et musique** (aussi dans la pause) : volume général, musique, coups et effets, public.
 - **Thème MFC** : musique originale composée par programme pour le jeu (`tools/music/compose.py`), en boucle.
@@ -92,12 +137,17 @@ Menu **Son et musique** (aussi dans la pause) : volume général, musique, coups
 - La musique est forte dans les menus et les replays, discrète pendant le combat.
 
 ## Membres cassés
-- Bloquer des coups de pied avec le bras abîme le bras : à force, **bras cassé** (arrêt du combat).
-- Un low kick « checké » (bloqué avec le tibia) abîme le tibia de celui qui frappe : à force, **jambe cassée**.
+- Bloquer des coups de pied avec le bras abîme le bras : il frappe moins fort et laisse passer plus de coups ; à force, **bras cassé**
+  (le combattant tient son bras, arrêt du combat).
+- Un low kick « checké » (bloqué avec le tibia) abîme le tibia de celui qui frappe : ses coups de pied font moins mal ; à force,
+  **jambe cassée** (il s'effondre, arrêt du combat).
 
 ## Crédits des personnages
 - Tous les personnages sont générés par programme (`tools/humans/build.py`) à partir des données libres
-  **MakeHuman** (licence CC0 : corps, morphologies, squelette, poids de peau). Peau, cheveux ras, barbe, yeux et short sont peints par l'outil.
+  **MakeHuman** (licence CC0 : corps, morphologies, squelette, poids de peau). Peau, cheveux ras (coupes dégradées), barbe, yeux et short
+  sont peints par l'outil. Les cibles MakeHuman manquantes sont téléchargées depuis le dépôt libre mpfb2 (CC0).
+- Le combattant du joueur a une forme « musclé » (morph) qui s'active avec les entraînements.
+- Gants, shorts à motif et tatouages sont fabriqués par le jeu (`src/look.js`) : les gants sont moulés sur la main du modèle.
 - Recettes des personnages (morphologie, teint, cheveux, short…) : `tools/humans/fighters.json`.
 
 Régénérer les personnages (Python 3 + numpy + Pillow, Node pour l'occlusion ambiante) :
@@ -125,7 +175,8 @@ npm install
 npm run dev      # serveur local
 npm run build    # version de production dans dist/
 ```
-Paramètres de test dans l'URL : `?demo=normal` (IA contre IA), `?ai=legend` (niveau de l'IA forcé), `?speed=10` (accéléré), `?roundtime=20` (rounds courts), `?noreplay` (sans replays).
+Paramètres de test dans l'URL : `?demo=normal` (IA contre IA), `?ai=legend` (niveau de l'IA forcé), `?enemy=dante` (adversaire imposé),
+`?cls=lourd` (catégorie du joueur imposée), `?speed=10` (accéléré), `?roundtime=20` (rounds courts), `?noreplay` (sans replays).
 
 Régénérer la musique (Python 3 + numpy + scipy + ffmpeg) : `python3 tools/music/compose.py`.
 
